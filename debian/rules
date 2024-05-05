@@ -4,8 +4,6 @@
 # Uncomment this to turn on verbose mode.
 #export DH_VERBOSE=1
 
-export OFONO_PKG = ofono-sailfish
-
 LIBDIR=usr/lib/$(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 
 override_dh_auto_build:
@@ -13,3 +11,7 @@ override_dh_auto_build:
 
 %:
 	dh $@
+
+override_dh_auto_install:
+	install -D -m 644 mtk.conf $(CURDIR)/debian/ofono-binder-plugin-ext-mtk/usr/share/ofono-binder-plugin-ext-mtk/mtk.conf
+	dh_auto_install
