@@ -65,8 +65,10 @@ CC = $(CROSS_COMPILE)gcc
 LD = $(CC)
 WARNINGS = -Wall
 BASE_FLAGS = -fPIC -fvisibility=hidden
+TRIPLET = $(shell $(CC) -dumpmachine)
+BINDER_PLUGIN_INCLUDE_PATH = /usr/include/$(TRIPLET)/ofonobinderpluginext/
 FULL_CFLAGS = $(BASE_FLAGS) $(CFLAGS) $(DEFINES) $(WARNINGS) -MMD -MP \
-  $(shell pkg-config --cflags $(PKGS))
+  $(shell pkg-config --cflags $(PKGS))-I$(BINDER_PLUGIN_INCLUDE_PATH)
 FULL_LDFLAGS = $(BASE_FLAGS) $(LDFLAGS) -shared \
   $(shell pkg-config --libs $(LDPKGS))
 DEBUG_FLAGS = -g
