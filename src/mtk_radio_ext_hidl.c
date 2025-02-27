@@ -23,6 +23,9 @@
 #include <ofono/misc.h>
 
 #include "binder_util.h"
+#include "dbus_ext.h"
+
+#include <string.h>
 
 #define MAYBE_HIDL_STRING(hstr) ((hstr).data.str ? (hstr).data.str : "")
 
@@ -87,6 +90,10 @@ mtk_radio_ext_hidl_3_0_req_name(
         return "setResponseFunctionsMtk";
     case MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_IMS:
         return "setResponseFunctionsIms";
+    case MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI:
+        return "setResponseFunctionsForAtci";
+    case MTK_RADIO_REQ_3_0_SEND_ATCI_REQUEST:
+        return "sendAtciRequest";
     default:
         return NULL;
     }
@@ -791,6 +798,134 @@ mtk_radio_ext_hidl_handle_ims_indication(
     }
 }
 
+static GBinderLocalReply*
+mtk_radio_ext_hidl_atci_response(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    GBinderReader reader;
+    const AtciResponseInfo* info;
+    const void *vec_data;
+    gsize count, elem_size;
+    MtkRadioExt* self = user_data;
+
+    gbinder_remote_request_init_reader(req, &reader);
+    info = gbinder_reader_read_hidl_struct(&reader, AtciResponseInfo);
+    if (!info) {
+        DBG("Failed to parse AtciResponseInfo");
+        *status = GBINDER_STATUS_FAILED;
+        return NULL;
+    }
+
+    vec_data = gbinder_reader_read_hidl_vec(&reader, &count, &elem_size);
+    if (!vec_data) {
+        DBG("Failed to read ATCI response data");
+        *status = GBINDER_STATUS_FAILED;
+        return NULL;
+    }
+
+    /* Hand off response processing to the D-Bus extension */
+    if (!dbus_ext_handle_atci_response(self, info->serial, vec_data, count)) {
+        DBG("Failed to handle ATCI response through D-Bus extension");
+        *status = GBINDER_STATUS_FAILED;
+    } else {
+        DBG("ATCI response successfully passed to D-Bus extension");
+        *status = GBINDER_STATUS_OK;
+    }
+
+    return NULL;
+}
+
+static GBinderLocalReply*
+mtk_radio_ext_hidl_atci_indication(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    /* We do not care about ATCI indications (nor do we know even when they are sent) */
+    return NULL;
+}
+
+static void
+mtk_radio_ext_hidl_dispatch_at_command(
+    MtkRadioExt* self,
+    guint32 serial,
+    const char* command)
+{
+    const gint32 code = mtk_radio_ext_req_code_for(self,
+        MTK_RADIO_REQ_SEND_ATCI_REQUEST);
+    GBinderLocalRequest* req;
+    GBinderWriter writer;
+    int status;
+
+    req = gbinder_client_new_request2(self->client, code);
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_int32(&writer, serial);
+    gbinder_writer_append_hidl_vec(&writer, command, strlen(command), 1);
+
+    status = gbinder_client_transact_sync_oneway(self->client, code, req);
+    if (status != GBINDER_STATUS_OK) {
+        DBG("Failed to send AT command %d", status);
+    }
+
+    gbinder_local_request_unref(req);
+}
+
+static void
+mtk_radio_ext_hidl_init_atci(
+    MtkRadioExt* self,
+    GBinderServiceManager* sm)
+{
+    const gint32 code = mtk_radio_ext_req_code_for(self,
+        MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI);
+    GBinderLocalRequest* req;
+    GBinderWriter writer;
+    int status;
+
+    if (code < 0 || !self->iface->atci_response_iface ||
+        !self->iface->atci_indication_iface ||
+        mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SEND_ATCI_REQUEST) < 0) {
+        DBG("%s: no ATCI interface", self->slot);
+        return;
+    }
+
+    self->atci_response = gbinder_servicemanager_new_local_object(sm,
+        self->iface->atci_response_iface, mtk_radio_ext_hidl_atci_response,
+        self);
+    self->atci_indication = gbinder_servicemanager_new_local_object(sm,
+        self->iface->atci_indication_iface,
+        mtk_radio_ext_hidl_atci_indication, self);
+
+    /* IMtkRadioEx:setResponseFunctionsForAtci */
+    req = gbinder_client_new_request2(self->client, code);
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_local_object(&writer, self->atci_response);
+    gbinder_writer_append_local_object(&writer, self->atci_indication);
+
+    mtk_radio_ext_log_req(self, MTK_AIDL_NONE, code, 0);
+    mtk_radio_ext_dump_request(req);
+    gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
+        self->client, code, req, &status));
+    DBG("HIDL setResponseFunctionsForAtci status %d", status);
+    gbinder_local_request_unref(req);
+
+    /* Initialize D-Bus extension */
+    if (!dbus_ext_init(self, self->slot)) {
+        DBG("Failed to initialize D-Bus extension for slot %s", self->slot);
+    }
+
+    /* Register AT command dispatch function */
+    dbus_ext_register_dispatch_func(self,
+        mtk_radio_ext_hidl_dispatch_at_command);
+}
+
 static gboolean
 mtk_radio_ext_hidl_initialize(
     MtkRadioExt* self,
@@ -850,6 +985,7 @@ mtk_radio_ext_hidl_initialize(
     DBG("HIDL setResponseFunctionsMtk status %d", status);
     gbinder_local_request_unref(mtk_req);
 
+    mtk_radio_ext_hidl_init_atci(self, sm);
     return TRUE;
 }
 
@@ -958,6 +1094,8 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .ims_indication_iface = MTK_RADIO_IMS_INDICATION_3_0,
     .mtk_response_iface = MTK_RADIO_MTK_RESPONSE_3_0,
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_3_0,
+    .atci_response_iface = MTK_RADIO_ATCI_RESPONSE_3_0,
+    .atci_indication_iface = MTK_RADIO_ATCI_INDICATION_3_0,
     .voice_iface = NULL,
     .voice_response_iface = NULL,
     .voice_indication_iface = NULL,
@@ -965,6 +1103,8 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_IMS)
+        MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_FOR_ATCI)
+        MAP_REQ_SYNC(3_0, SEND_ATCI_REQUEST)
         MTK_RADIO_EXT_IMS_CALL_3_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_3_0(MAP_REQ)
     },
