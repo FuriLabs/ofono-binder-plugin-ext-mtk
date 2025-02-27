@@ -27,6 +27,8 @@
 #define MTK_RADIO_IMS_INDICATION_3_0  MTK_RADIO_IFACE_3_0("IImsRadioIndication")
 #define MTK_RADIO_MTK_RESPONSE_3_0    MTK_RADIO_IFACE_3_0("IMtkRadioExResponse")
 #define MTK_RADIO_MTK_INDICATION_3_0  MTK_RADIO_IFACE_3_0("IMtkRadioExIndication")
+#define MTK_RADIO_ATCI_RESPONSE_3_0   MTK_RADIO_IFACE_3_0("IAtciResponse")
+#define MTK_RADIO_ATCI_INDICATION_3_0 MTK_RADIO_IFACE_3_0("IAtciIndication")
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_MTK_CALL_3_0(c) \
@@ -48,6 +50,8 @@ typedef enum mtk_radio_req_3_0 {
     MTK_RADIO_REQ_3_0_RESPONSE_ACKNOWLEDGEMENT_MTK = 1, /* responseAcknowledgementMtk */
     MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_MTK = 2, /* setResponseFunctionsMtk */
     MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_IMS = 3, /* setResponseFunctionsIms */
+    MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI = 130, /* setResponseFunctionsForAtci */
+    MTK_RADIO_REQ_3_0_SEND_ATCI_REQUEST = 131, /* sendAtciRequest */
 
 #define MTK_RADIO_REQ_(req, resp, name, NAME) MTK_RADIO_REQ_3_0_##NAME = req,
     MTK_RADIO_EXT_IMS_CALL_3_0(MTK_RADIO_REQ_)

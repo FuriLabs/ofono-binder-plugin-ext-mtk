@@ -27,6 +27,9 @@ typedef enum mtk_radio_req {
     MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
     /* IMS PDN request codes */
     MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM,
+    /* AT command request codes */
+    MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI,
+    MTK_RADIO_REQ_SEND_ATCI_REQUEST,
 
     MTK_RADIO_REQ_COUNT
 } MTK_RADIO_REQ;

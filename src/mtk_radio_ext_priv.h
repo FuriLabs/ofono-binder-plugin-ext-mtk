@@ -35,6 +35,9 @@ struct mtk_radio_ext {
     GBinderLocalObject* ims_indication;
     GBinderLocalObject* mtk_response;
     GBinderLocalObject* mtk_indication;
+    /* IAtciResponse/IAtciIndication (NULL if not supported) */
+    GBinderLocalObject* atci_response;
+    GBinderLocalObject* atci_indication;
     /* AIDL voice interface (NULL for HIDL) */
     GBinderClient* voice_client;
     GBinderRemoteObject* voice_remote;
