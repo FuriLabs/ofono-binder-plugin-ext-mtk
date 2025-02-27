@@ -73,6 +73,8 @@ struct mtk_radio_ext_iface {
     const char* ims_indication_iface;
     const char* mtk_response_iface;
     const char* mtk_indication_iface;
+    const char* atci_response_iface;
+    const char* atci_indication_iface;
     const char* voice_iface;
     const char* voice_response_iface;
     const char* voice_indication_iface;

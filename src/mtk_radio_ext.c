@@ -24,6 +24,7 @@
 #include "mtk_radio_ext_code_map.h"
 #include "mtk_radio_ext_priv.h"
 #include "binder_util.h"
+#include "dbus_ext.h"
 
 #include <ofono/log.h>
 #include <ofono/misc.h>
@@ -1138,10 +1139,13 @@ mtk_radio_ext_finalize(
 {
     MtkRadioExt* self = THIS(object);
 
+    dbus_ext_cleanup(self);
     gbinder_local_object_unref(self->ims_response);
     gbinder_local_object_unref(self->ims_indication);
     gbinder_local_object_unref(self->mtk_response);
     gbinder_local_object_unref(self->mtk_indication);
+    gbinder_local_object_unref(self->atci_response);
+    gbinder_local_object_unref(self->atci_indication);
     gbinder_local_object_unref(self->voice_response);
     gbinder_local_object_unref(self->voice_indication);
     gbinder_client_unref(self->client);
