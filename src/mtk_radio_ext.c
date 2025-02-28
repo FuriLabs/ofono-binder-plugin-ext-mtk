@@ -158,7 +158,7 @@ mtk_radio_ext_req_name(
 {
     switch (req) {
 #define MTK_RADIO_REQ_(req, resp, name, NAME) \
-        case MTK_RADIO_REQ_##NAME: return #name;
+        case MTK_RADIO_REQ_3_0_##NAME: return #name;
     MTK_RADIO_EXT_IMS_CALL_3_0(MTK_RADIO_REQ_)
 #undef MTK_RADIO_REQ_
     }
@@ -171,7 +171,7 @@ mtk_radio_ext_resp_name(
 {
     switch (resp) {
 #define IMS_RADIO_RESP_(req, resp, name, NAME) \
-        case IMS_RADIO_RESP_##NAME: return #name;
+        case IMS_RADIO_RESP_3_0_##NAME: return #name;
     MTK_RADIO_EXT_IMS_CALL_3_0(IMS_RADIO_RESP_)
 #undef IMS_RADIO_RESP_
     }
@@ -184,7 +184,7 @@ mtk_radio_ext_ind_name(
 {
     switch (ind) {
 #define IMS_RADIO_IND_(code, name, NAME) \
-        case IMS_RADIO_IND_##NAME: return #name;
+        case IMS_RADIO_IND_3_0_##NAME: return #name;
     IMS_RADIO_INDICATION_3_0(IMS_RADIO_IND_)
 #undef IMS_RADIO_IND_
     }
@@ -789,7 +789,7 @@ mtk_radio_ext_indication(
     mtk_radio_ext_log_ind(self, code);
     mtk_radio_ext_dump_data(&args);
 
-    if (g_str_equal(iface, MTK_RADIO_IMS_INDICATION)) {
+    if (g_str_equal(iface, MTK_RADIO_IMS_INDICATION_3_0)) {
         guint type;
         if (gbinder_reader_read_uint32(&args, &type)) {
             switch(code) {
@@ -856,7 +856,7 @@ mtk_radio_ext_indication(
             *status = GBINDER_STATUS_FAILED;
         }
         // TODO: ack type == RADIO_IND_ACK_EXP indications
-    } else if (g_str_equal(iface, MTK_RADIO_MTK_INDICATION)) {
+    } else if (g_str_equal(iface, MTK_RADIO_MTK_INDICATION_3_0)) {
         guint type;
         if (gbinder_reader_read_uint32(&args, &type)) {
             switch(code) {
@@ -1088,12 +1088,12 @@ mtk_radio_ext_create(
     int status;
 
     self->slot = g_strdup(slot);
-    self->client = gbinder_client_new(remote, MTK_RADIO);
+    self->client = gbinder_client_new(remote, MTK_RADIO_3_0);
 
     self->ims_response = gbinder_servicemanager_new_local_object(sm,
-        MTK_RADIO_IMS_RESPONSE, mtk_radio_ext_response, self);
+        MTK_RADIO_IMS_RESPONSE_3_0, mtk_radio_ext_response, self);
     self->ims_indication = gbinder_servicemanager_new_local_object(sm,
-        MTK_RADIO_IMS_INDICATION, mtk_radio_ext_indication, self);
+        MTK_RADIO_IMS_INDICATION_3_0, mtk_radio_ext_indication, self);
 
     /* IMtkRadioEx:setResponseFunctionsIms */
     ims_req = gbinder_client_new_request2(self->client, ims_code);
@@ -1110,9 +1110,9 @@ mtk_radio_ext_create(
     gbinder_local_request_unref(ims_req);
 
     self->mtk_response = gbinder_servicemanager_new_local_object(sm,
-        MTK_RADIO_MTK_RESPONSE, mtk_radio_ext_response, self);
+        MTK_RADIO_MTK_RESPONSE_3_0, mtk_radio_ext_response, self);
     self->mtk_indication = gbinder_servicemanager_new_local_object(sm,
-        MTK_RADIO_MTK_INDICATION, mtk_radio_ext_indication, self);
+        MTK_RADIO_MTK_INDICATION_3_0, mtk_radio_ext_indication, self);
 
     /* IMtkRadioEx:setResponseFunctionsMtk */
     mtk_req = gbinder_client_new_request2(self->client, mtk_code);
@@ -1201,7 +1201,7 @@ mtk_radio_ext_new(
     GBinderServiceManager* sm = gbinder_servicemanager_new(dev);
 
     if (sm) {
-        char* fqname = g_strconcat(MTK_RADIO, "/", slot, NULL);
+        char* fqname = g_strconcat(MTK_RADIO_3_0, "/", slot, NULL);
         GBinderRemoteObject* obj = /* autoreleased */
             gbinder_servicemanager_get_service_sync(sm, fqname, NULL);
 
