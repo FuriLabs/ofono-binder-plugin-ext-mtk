@@ -33,6 +33,25 @@
 #define MAP_REQ_SYNC(version, name) [MTK_RADIO_REQ_##name] = MTK_RADIO_REQ_##version##_##name,
 
 static const char*
+mtk_radio_ext_hidl_2_0_req_name(
+    guint32 req)
+{
+    switch (req) {
+#define MTK_RADIO_REQ_(req, resp, name, NAME) \
+        case MTK_RADIO_REQ_2_0_##NAME: return #name;
+    MTK_RADIO_EXT_IMS_CALL_2_0(MTK_RADIO_REQ_)
+    MTK_RADIO_EXT_MTK_CALL_2_0(MTK_RADIO_REQ_)
+#undef MTK_RADIO_REQ_
+    case MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_MTK:
+        return "setResponseFunctionsMtk";
+    case MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_IMS:
+        return "setResponseFunctionsIms";
+    default:
+        return NULL;
+    }
+}
+
+static const char*
 mtk_radio_ext_hidl_3_0_req_name(
     guint32 req)
 {
@@ -52,6 +71,20 @@ mtk_radio_ext_hidl_3_0_req_name(
 }
 
 static const char*
+mtk_radio_ext_hidl_2_0_resp_name(
+    guint32 resp)
+{
+    switch (resp) {
+#define MTK_RADIO_RESP_(req, resp, name, NAME) \
+        case IMS_RADIO_RESP_2_0_##NAME: return #name;
+    MTK_RADIO_EXT_IMS_CALL_2_0(MTK_RADIO_RESP_)
+#undef MTK_RADIO_RESP_
+    default:
+        return NULL;
+    }
+}
+
+static const char*
 mtk_radio_ext_hidl_3_0_resp_name(
     guint32 resp)
 {
@@ -60,6 +93,20 @@ mtk_radio_ext_hidl_3_0_resp_name(
         case IMS_RADIO_RESP_3_0_##NAME: return #name;
     MTK_RADIO_EXT_IMS_CALL_3_0(MTK_RADIO_RESP_)
 #undef MTK_RADIO_RESP_
+    default:
+        return NULL;
+    }
+}
+
+static const char*
+mtk_radio_ext_hidl_2_0_ind_name(
+    guint32 ind)
+{
+    switch (ind) {
+#define IMS_RADIO_IND_(code, name, NAME) \
+        case IMS_RADIO_IND_2_0_##NAME: return #name;
+    IMS_RADIO_INDICATION_2_0(IMS_RADIO_IND_)
+#undef IMS_RADIO_IND_
     default:
         return NULL;
     }
@@ -145,7 +192,30 @@ mtk_radio_ext_hidl_set_wifi_enabled_args(
 }
 
 static void
-mtk_radio_ext_hidl_set_wifi_ip_address_args(
+mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const char* if_name = va_arg(va, const char*);
+    const char* ipv4_addr = va_arg(va, const char*);
+    const char* ipv4_prefix_len = va_arg(va, const char*);
+    const char* ipv4_gateway = va_arg(va, const char*);
+    const char* dns_count = va_arg(va, const char*);
+    const char* dns_servers = va_arg(va, const char*);
+
+    gbinder_writer_append_hidl_string(args, if_name);
+    gbinder_writer_append_hidl_string(args, ipv4_addr);
+    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_int32(args, atoi(ipv4_prefix_len));
+    gbinder_writer_append_int32(args, 0);
+    gbinder_writer_append_hidl_string(args, ipv4_gateway);
+    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_int32(args, atoi(dns_count));
+    gbinder_writer_append_hidl_string(args, dns_servers);
+}
+
+static void
+mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
     GBinderWriter* args,
     va_list va)
 {
@@ -701,6 +771,45 @@ mtk_radio_ext_hidl_initialize(
     return TRUE;
 }
 
+const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
+    .type = MTK_RADIO_IFACE_HIDL,
+    .version = MTK_RADIO_INTERFACE_2_0,
+    .radio_iface = MTK_RADIO_2_0,
+    .ims_response_iface = MTK_RADIO_IMS_RESPONSE_2_0,
+    .ims_indication_iface = MTK_RADIO_IMS_INDICATION_2_0,
+    .mtk_response_iface = MTK_RADIO_MTK_RESPONSE_2_0,
+    .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_2_0,
+    .req_codes = {
+        [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
+        MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_MTK)
+        MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_IMS)
+        MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
+        MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
+    },
+    .resp_codes = {
+        [0 ... IMS_RADIO_RESP_COUNT - 1] = -1,
+        MTK_RADIO_EXT_IMS_CALL_2_0(MAP_IMS_RESP)
+    },
+    .ind_codes = {
+        [0 ... IMS_RADIO_IND_COUNT - 1] = -1,
+        IMS_RADIO_INDICATION_2_0(MAP_IND)
+    },
+    .mtk_resp_codes = {
+        [0 ... MTK_RADIO_RESP_COUNT - 1] = -1,
+        MTK_RADIO_EXT_MTK_CALL_2_0(MAP_MTK_RESP)
+    },
+    .req_name = mtk_radio_ext_hidl_2_0_req_name,
+    .resp_name = mtk_radio_ext_hidl_2_0_resp_name,
+    .ind_name = mtk_radio_ext_hidl_2_0_ind_name,
+    .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .handle_indication = mtk_radio_ext_hidl_handle_indication,
+    .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
+    .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
+    .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
+    .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
+    .initialize = mtk_radio_ext_hidl_initialize
+};
+
 const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .type = MTK_RADIO_IFACE_HIDL,
     .version = MTK_RADIO_INTERFACE_3_0,
@@ -739,6 +848,6 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
-    .set_wifi_ip_address_args = mtk_radio_ext_hidl_set_wifi_ip_address_args,
+    .set_wifi_ip_address_args = mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args,
     .initialize = mtk_radio_ext_hidl_initialize
 };

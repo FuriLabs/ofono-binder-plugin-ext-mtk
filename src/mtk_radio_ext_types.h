@@ -20,6 +20,7 @@
 
 #define MTK_RADIO_IFACE_PREFIX      "vendor.mediatek.hardware.mtkradioex@"
 
+#include "mtk_radio_ext_2_0_types.h"
 #include "mtk_radio_ext_3_0_types.h"
 
 /* MTK Radio interface type (transport) enum */
@@ -30,6 +31,7 @@ typedef enum mtk_radio_iface_type {
 /* MTK Radio interface version enum */
 typedef enum mtk_radio_interface {
     MTK_RADIO_INTERFACE_NONE = -1,
+    MTK_RADIO_INTERFACE_2_0,
     MTK_RADIO_INTERFACE_3_0,
     MTK_RADIO_INTERFACE_COUNT
 } MTK_RADIO_INTERFACE;
