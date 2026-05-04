@@ -34,7 +34,8 @@
 
 static const char*
 mtk_radio_ext_hidl_2_0_req_name(
-    guint32 req)
+    guint32 req,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (req) {
 #define MTK_RADIO_REQ_(req, resp, name, NAME) \
@@ -53,7 +54,8 @@ mtk_radio_ext_hidl_2_0_req_name(
 
 static const char*
 mtk_radio_ext_hidl_3_0_req_name(
-    guint32 req)
+    guint32 req,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (req) {
 #define MTK_RADIO_REQ_(req, resp, name, NAME) \
@@ -72,7 +74,8 @@ mtk_radio_ext_hidl_3_0_req_name(
 
 static const char*
 mtk_radio_ext_hidl_2_0_resp_name(
-    guint32 resp)
+    guint32 resp,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (resp) {
 #define MTK_RADIO_RESP_(req, resp, name, NAME) \
@@ -86,7 +89,8 @@ mtk_radio_ext_hidl_2_0_resp_name(
 
 static const char*
 mtk_radio_ext_hidl_3_0_resp_name(
-    guint32 resp)
+    guint32 resp,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (resp) {
 #define MTK_RADIO_RESP_(req, resp, name, NAME) \
@@ -100,7 +104,8 @@ mtk_radio_ext_hidl_3_0_resp_name(
 
 static const char*
 mtk_radio_ext_hidl_2_0_ind_name(
-    guint32 ind)
+    guint32 ind,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (ind) {
 #define IMS_RADIO_IND_(code, name, NAME) \
@@ -114,7 +119,8 @@ mtk_radio_ext_hidl_2_0_ind_name(
 
 static const char*
 mtk_radio_ext_hidl_3_0_ind_name(
-    guint32 ind)
+    guint32 ind,
+    MTK_AIDL_INTERFACE aidl_iface)
 {
     switch (ind) {
 #define IMS_RADIO_IND_(code, name, NAME) \
@@ -256,6 +262,13 @@ mtk_radio_ext_hidl_read_response_info(
         return TRUE;
     }
     return FALSE;
+}
+
+static MTK_AIDL_INTERFACE
+mtk_radio_ext_hidl_response_aidl_iface(
+    const char* iface_name)
+{
+    return MTK_AIDL_NONE;
 }
 
 static gboolean
@@ -743,7 +756,7 @@ mtk_radio_ext_hidl_initialize(
     gbinder_writer_append_local_object(&ims_writer, self->ims_response);
     gbinder_writer_append_local_object(&ims_writer, self->ims_indication);
 
-    mtk_radio_ext_log_req(self, ims_req_code, 0);
+    mtk_radio_ext_log_req(self, MTK_AIDL_NONE, ims_req_code, 0);
     mtk_radio_ext_dump_request(ims_req);
     gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
         self->client, ims_req_code, ims_req, &status));
@@ -761,7 +774,7 @@ mtk_radio_ext_hidl_initialize(
     gbinder_writer_append_local_object(&mtk_writer, self->mtk_response);
     gbinder_writer_append_local_object(&mtk_writer, self->mtk_indication);
 
-    mtk_radio_ext_log_req(self, mtk_req_code, 0);
+    mtk_radio_ext_log_req(self, MTK_AIDL_NONE, mtk_req_code, 0);
     mtk_radio_ext_dump_request(mtk_req);
     gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
         self->client, mtk_req_code, mtk_req, &status));
@@ -779,12 +792,18 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .ims_indication_iface = MTK_RADIO_IMS_INDICATION_2_0,
     .mtk_response_iface = MTK_RADIO_MTK_RESPONSE_2_0,
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_2_0,
+    .voice_iface = NULL,
+    .voice_response_iface = NULL,
+    .voice_indication_iface = NULL,
     .req_codes = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_IMS)
         MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
+    },
+    .aidl_req_iface = {
+        [0 ... MTK_RADIO_REQ_COUNT - 1] = MTK_AIDL_NONE
     },
     .resp_codes = {
         [0 ... IMS_RADIO_RESP_COUNT - 1] = -1,
@@ -798,10 +817,15 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         [0 ... MTK_RADIO_RESP_COUNT - 1] = -1,
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_MTK_RESP)
     },
+    .voice_req_codes = { [0 ... MTK_RADIO_VOICE_REQ_COUNT - 1] = -1 },
+    .voice_resp_codes = { [0 ... MTK_RADIO_VOICE_RESP_COUNT - 1] = -1 },
+    .voice_ind_codes = { [0 ... MTK_RADIO_VOICE_IND_COUNT - 1] = -1 },
+    .client_id = -1,
     .req_name = mtk_radio_ext_hidl_2_0_req_name,
     .resp_name = mtk_radio_ext_hidl_2_0_resp_name,
     .ind_name = mtk_radio_ext_hidl_2_0_ind_name,
     .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .response_aidl_iface = mtk_radio_ext_hidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_hidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
@@ -828,6 +852,9 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
         MTK_RADIO_EXT_IMS_CALL_3_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_3_0(MAP_REQ)
     },
+    .aidl_req_iface = {
+        [0 ... MTK_RADIO_REQ_COUNT - 1] = MTK_AIDL_NONE
+    },
     .resp_codes = {
         [0 ... IMS_RADIO_RESP_COUNT - 1] = -1,
         MTK_RADIO_EXT_IMS_CALL_3_0(MAP_IMS_RESP)
@@ -840,10 +867,15 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
         [0 ... MTK_RADIO_RESP_COUNT - 1] = -1,
         MTK_RADIO_EXT_MTK_CALL_3_0(MAP_MTK_RESP)
     },
+    .voice_req_codes = { [0 ... MTK_RADIO_VOICE_REQ_COUNT - 1] = -1 },
+    .voice_resp_codes = { [0 ... MTK_RADIO_VOICE_RESP_COUNT - 1] = -1 },
+    .voice_ind_codes = { [0 ... MTK_RADIO_VOICE_IND_COUNT - 1] = -1 },
+    .client_id = -1,
     .req_name = mtk_radio_ext_hidl_3_0_req_name,
     .resp_name = mtk_radio_ext_hidl_3_0_resp_name,
     .ind_name = mtk_radio_ext_hidl_3_0_ind_name,
     .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .response_aidl_iface = mtk_radio_ext_hidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_hidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,

@@ -26,6 +26,7 @@
 /* MTK Radio interface type (transport) enum */
 typedef enum mtk_radio_iface_type {
     MTK_RADIO_IFACE_HIDL,
+    MTK_RADIO_IFACE_AIDL
 } MTK_RADIO_IFACE_TYPE;
 
 /* MTK Radio interface version enum */

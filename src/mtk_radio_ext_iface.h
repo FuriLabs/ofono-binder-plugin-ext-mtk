@@ -29,7 +29,8 @@ typedef void (*MtkRadioExtArgWriteFunc)(
     va_list va);
 
 typedef const char* (*MtkRadioExtNameFunc)(
-    guint32 code);
+    guint32 code,
+    MTK_AIDL_INTERFACE aidl_iface);
 
 typedef void (*MtkRadioExtSmsWriterFunc)(
     GBinderWriter* writer,
@@ -40,6 +41,9 @@ typedef void (*MtkRadioExtSmsWriterFunc)(
 typedef gboolean (*MtkRadioExtReadResponseInfoFunc)(
     GBinderReader* reader,
     RadioResponseInfo* out);
+
+typedef MTK_AIDL_INTERFACE (*MtkRadioExtResponseAidlIfaceFunc)(
+    const char* iface_name);
 
 typedef void (*MtkRadioExtDispatchImsIndFunc)(
     void* user_data,
@@ -78,11 +82,19 @@ struct mtk_radio_ext_iface {
     gint32 ind_codes[IMS_RADIO_IND_COUNT];
     gint32 mtk_resp_codes[MTK_RADIO_RESP_COUNT];
 
+    gint32 voice_req_codes[MTK_RADIO_VOICE_REQ_COUNT];
+    gint32 voice_resp_codes[MTK_RADIO_VOICE_RESP_COUNT];
+    gint32 voice_ind_codes[MTK_RADIO_VOICE_IND_COUNT];
+
+    MTK_AIDL_INTERFACE aidl_req_iface[MTK_RADIO_REQ_COUNT];
+    gint32 client_id;
+
     MtkRadioExtNameFunc req_name;
     MtkRadioExtNameFunc resp_name;
     MtkRadioExtNameFunc ind_name;
 
     MtkRadioExtReadResponseInfoFunc read_response_info;
+    MtkRadioExtResponseAidlIfaceFunc response_aidl_iface;
     MtkRadioExtHandleIndicationFunc handle_indication;
     MtkRadioExtHandleImsIndicationFunc handle_ims_indication;
 
@@ -98,5 +110,6 @@ struct mtk_radio_ext_iface {
 
 extern const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0;
 extern const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0;
+extern const MtkRadioExtIface mtk_radio_ext_iface_aidl;
 
 #endif /* MTK_RADIO_EXT_IFACE_H */

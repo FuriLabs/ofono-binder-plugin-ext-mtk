@@ -6,6 +6,7 @@
 
 #include "mtk_radio_ext_types.h"
 #include "mtk_radio_ext_3_0_types.h"
+#include "mtk_radio_ext_aidl_types.h"
 
 /* IMtkRadioExt request IDs */
 typedef enum mtk_radio_req {

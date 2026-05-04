@@ -290,12 +290,16 @@ mtk_ims_call_dial(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
-    const guint32 code = RADIO_REQ_DIAL;
+    const RADIO_AIDL_INTERFACE iface_aidl =
+        radio_client_aidl_interface(self->ims_aosp_client);
+    const guint32 code = (iface_aidl == RADIO_VOICE_INTERFACE) ?
+        RADIO_VOICE_REQ_DIAL : RADIO_REQ_DIAL;
 
     /* Mostly duplicated from ofono-binder-plugin's binder_voicecall_dial */
     // TODO: can we call back into ofono-binder-plugin with imsAospSlot instead?
     GBinderParent parent;
     RadioDial* dialInfo;
+    gint32 initial_size;
     GBinderWriter writer;
     RadioRequest* req;
     MtkImsCallResultRequest* result_req = NULL;
@@ -317,21 +321,36 @@ mtk_ims_call_dial(
         mtk_ims_call_radio_request_complete,
         mtk_ims_call_result_request_destroy, result_req);
 
-    /* HIDL: write RadioDial struct with hidl strings */
-    dialInfo = gbinder_writer_new0(&writer, RadioDial);
-    dialInfo->clir = clir;
-    binder_copy_hidl_string(&writer, &dialInfo->address, number);
+    if (iface_aidl == RADIO_AIDL_INTERFACE_NONE) {
+        /* HIDL: write RadioDial struct with hidl strings */
+        dialInfo = gbinder_writer_new0(&writer, RadioDial);
+        dialInfo->clir = clir;
+        binder_copy_hidl_string(&writer, &dialInfo->address, number);
 
-    /* Write the parent structure */
-    parent.index = gbinder_writer_append_buffer_object(&writer, dialInfo,
-        sizeof(*dialInfo));
+        /* Write the parent structure */
+        parent.index = gbinder_writer_append_buffer_object(&writer, dialInfo,
+            sizeof(*dialInfo));
 
-    /* Write the string data */
-    binder_append_hidl_string_data(&writer, dialInfo, address, parent.index);
+        /* Write the string data */
+        binder_append_hidl_string_data(&writer, dialInfo, address,
+            parent.index);
 
-    /* UUS information is empty but we still need to write a buffer */
-    parent.offset = G_STRUCT_OFFSET(RadioDial, uusInfo.data.ptr);
-    gbinder_writer_append_buffer_object_with_parent(&writer, NULL, 0, &parent);
+        /* UUS information is empty but we still need to write a buffer */
+        parent.offset = G_STRUCT_OFFSET(RadioDial, uusInfo.data.ptr);
+        gbinder_writer_append_buffer_object_with_parent(&writer, NULL, 0, &parent);
+    } else {
+        /* AIDL: write Dial parcelable, from binder_voicecall.c */
+        gbinder_writer_append_int32(&writer, 1); /* non-null parcelable */
+        initial_size = gbinder_writer_bytes_written(&writer);
+        gbinder_writer_append_int32(&writer, -1); /* size placeholder */
+        gbinder_writer_append_string16(&writer, number);
+        gbinder_writer_append_int32(&writer, clir);
+        gbinder_writer_append_int32(&writer, 0); /* UUS info array size */
+        gbinder_writer_overwrite_int32(&writer, initial_size,
+            gbinder_writer_bytes_written(&writer) - initial_size);
+    }
+
+    // result_req = mtk_ims_call_result_request_new(ext, complete, destroy, user_data);
 
     /* Submit the request */
     if (radio_request_submit(req)) {

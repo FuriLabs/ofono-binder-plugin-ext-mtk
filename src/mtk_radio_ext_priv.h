@@ -35,6 +35,11 @@ struct mtk_radio_ext {
     GBinderLocalObject* ims_indication;
     GBinderLocalObject* mtk_response;
     GBinderLocalObject* mtk_indication;
+    /* AIDL voice interface (NULL for HIDL) */
+    GBinderClient* voice_client;
+    GBinderRemoteObject* voice_remote;
+    GBinderLocalObject* voice_response;
+    GBinderLocalObject* voice_indication;
     GUtilIdlePool* pool;
     GHashTable* requests;
 };
@@ -75,6 +80,7 @@ mtk_radio_ext_call(
     MtkRadioExt* self,
     gint32 code,
     gint32 serial,
+    MTK_AIDL_INTERFACE aidl_iface,
     GBinderLocalRequest* req,
     GBinderClientReplyFunc reply,
     GDestroyNotify destroy,
@@ -83,6 +89,7 @@ mtk_radio_ext_call(
 void
 mtk_radio_ext_log_req(
     MtkRadioExt* self,
+    MTK_AIDL_INTERFACE aidl_iface,
     guint32 code,
     guint32 serial) G_GNUC_INTERNAL;
 

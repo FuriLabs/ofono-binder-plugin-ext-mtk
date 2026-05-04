@@ -140,17 +140,37 @@ mtk_slot_new(
 {
     MtkSlot* self = g_object_new(THIS_TYPE, NULL);
     BinderExtSlot* slot = &self->parent;
-    char* slot_name =  g_strdup_printf("imsSlot%d", radio->slot_index + 1);
-    char* aosp_slot_name =  g_strdup_printf("imsAospSlot%d", radio->slot_index + 1);
+    char* slot_name;
+    char* aosp_slot_name;
+
+    if (radio->interface_aidl != RADIO_AIDL_INTERFACE_NONE) {
+        slot_name =  g_strdup_printf("slot%d", radio->slot_index + 1);
+        aosp_slot_name =  g_strdup_printf("imsSlot%d", radio->slot_index + 1);
+    } else {
+        slot_name =  g_strdup_printf("imsSlot%d", radio->slot_index + 1);
+        aosp_slot_name =  g_strdup_printf("imsAospSlot%d", radio->slot_index + 1);
+    }
 
     self->radio_ext = mtk_radio_ext_new(radio->dev, slot_name);
 
-    self->ims_aosp_instance = radio_instance_new_with_modem_slot_and_version(
-        radio->dev, aosp_slot_name,
-        radio->modem, radio->slot_index, radio->version);
-    if (!self->ims_aosp_instance) {
-        DBG("Failed to create AOSP IMS instance %s on %s",
-            aosp_slot_name, radio->dev);
+    if (radio->interface_aidl != RADIO_AIDL_INTERFACE_NONE) {
+        /* AIDL radio is split by domain, dial goes through IRadioVoice. */
+        self->ims_aosp_instance = radio_instance_new_with_modem_slot_version_and_interface(
+            radio->dev, aosp_slot_name, radio->modem, radio->slot_index,
+            radio->version, RADIO_VOICE_INTERFACE);
+        if (!self->ims_aosp_instance) {
+            DBG("Failed to create AIDL voice instance %s on %s",
+                aosp_slot_name, radio->dev);
+        }
+    } else {
+        /* HIDL layout keeps AOSP IMS radio under imsAospSlotN. */
+        self->ims_aosp_instance = radio_instance_new_with_modem_slot_and_version(
+            radio->dev, aosp_slot_name,
+            radio->modem, radio->slot_index, radio->version);
+        if (!self->ims_aosp_instance) {
+            DBG("Failed to create AOSP IMS instance %s on %s",
+                aosp_slot_name, radio->dev);
+        }
     }
 
     if (self->ims_aosp_instance) {

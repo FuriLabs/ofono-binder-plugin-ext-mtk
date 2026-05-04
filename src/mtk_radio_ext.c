@@ -20,6 +20,7 @@
 
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_radio_ext_aidl_types.h"
 #include "mtk_radio_ext_code_map.h"
 #include "mtk_radio_ext_priv.h"
 #include "binder_util.h"
@@ -78,6 +79,7 @@ struct mtk_radio_ext_request {
     gulong tx; /* binder transaction id */
     MtkRadioExt* radio;
     gint32 response_code;
+    MTK_AIDL_INTERFACE aidl_iface;
     MtkRadioExtRequestHandlerFunc handle_response;
     void (*free)(MtkRadioExtRequest* req);
     GDestroyNotify destroy;
@@ -142,6 +144,7 @@ mtk_radio_ext_new_req_id(void)
 
 /* Interfaces to probe for, in the order of preference */
 static const MtkRadioExtIface* const mtk_radio_ext_ifaces[] = {
+    &mtk_radio_ext_iface_aidl,
     &mtk_radio_ext_iface_hidl_3_0,
     &mtk_radio_ext_iface_hidl_2_0
 };
@@ -166,9 +169,31 @@ mtk_radio_ext_resp_code_for(
         self->iface->resp_codes[resp_id] : -1;
 }
 
+inline
+gint32
+mtk_radio_ext_voice_req_code_for(
+    MtkRadioExt* self,
+    MTK_RADIO_VOICE_REQ req_id)
+{
+    return (self && self->iface && req_id >= 0 && req_id < MTK_RADIO_VOICE_REQ_COUNT) ?
+        self->iface->voice_req_codes[req_id] : -1;
+}
+
+static
+inline
+gint32
+mtk_radio_ext_voice_resp_code_for(
+    MtkRadioExt* self,
+    MTK_RADIO_VOICE_RESP resp_id)
+{
+    return (self && self->iface && resp_id >= 0 && resp_id < MTK_RADIO_VOICE_RESP_COUNT) ?
+        self->iface->voice_resp_codes[resp_id] : -1;
+}
+
 void
 mtk_radio_ext_log_req(
     MtkRadioExt* self,
+    MTK_AIDL_INTERFACE aidl_iface,
     guint32 code,
     guint32 serial)
 {
@@ -179,7 +204,7 @@ mtk_radio_ext_log_req(
     if (!gutil_log_enabled(log, level))
         return;
 
-    name = self->iface ? self->iface->req_name(code) : NULL;
+    name = self->iface ? self->iface->req_name(code, aidl_iface) : NULL;
 
     gutil_log(log, level, "%s< [%08x] %u %s",
         self->slot, serial, code, name ? name : "???");
@@ -188,6 +213,7 @@ mtk_radio_ext_log_req(
 void
 mtk_radio_ext_log_resp(
     MtkRadioExt* self,
+    MTK_AIDL_INTERFACE aidl_iface,
     guint32 code,
     guint32 serial)
 {
@@ -198,7 +224,7 @@ mtk_radio_ext_log_resp(
     if (!gutil_log_enabled(log, level))
         return;
 
-    name = self->iface ? self->iface->resp_name(code) : NULL;
+    name = self->iface ? self->iface->resp_name(code, aidl_iface) : NULL;
 
     gutil_log(log, level, "%s> [%08x] %u %s",
         self->slot, serial, code, name ? name : "???");
@@ -208,6 +234,7 @@ static
 void
 mtk_radio_ext_log_ind(
     MtkRadioExt* self,
+    MTK_AIDL_INTERFACE aidl_iface,
     guint32 code)
 {
     static const GLogModule* log = &mtk_radio_ext_binder_log_module;
@@ -217,7 +244,7 @@ mtk_radio_ext_log_ind(
     if (!gutil_log_enabled(log, level))
         return;
 
-    name = self->iface ? self->iface->ind_name(code) : NULL;
+    name = self->iface ? self->iface->ind_name(code, aidl_iface) : NULL;
 
     gutil_log(log, level, "%s > %u %s", self->slot, code,
         name ? name : "???");
@@ -264,6 +291,7 @@ mtk_radio_ext_call(
     MtkRadioExt* self,
     gint32 code,
     gint32 serial,
+    MTK_AIDL_INTERFACE aidl_iface,
     GBinderLocalRequest* req,
     GBinderClientReplyFunc reply,
     GDestroyNotify destroy,
@@ -271,7 +299,12 @@ mtk_radio_ext_call(
 {
     GBinderClient* client = self->client;
 
-    mtk_radio_ext_log_req(self, code, serial);
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+        aidl_iface == MTK_AIDL_VOICE && self->voice_client) {
+        client = self->voice_client;
+    }
+
+    mtk_radio_ext_log_req(self, aidl_iface, code, serial);
     mtk_radio_ext_dump_request(req);
 
     return gbinder_client_transact(client, code,
@@ -317,20 +350,36 @@ mtk_radio_ext_submit_call_indication(
     const IncomingCallNotification* notification)
 {
     guint serial = mtk_radio_ext_new_req_id();
+    GBinderClient* call_client;
     gint32 code;
     GBinderLocalRequest* req;
     GBinderWriter writer;
+    MTK_AIDL_INTERFACE aidl_iface;
 
-    code = mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_CALL_INDICATION);
-    req = gbinder_client_new_request2(self->client, code);
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        code = mtk_radio_ext_voice_req_code_for(self,
+            MTK_RADIO_VOICE_REQ_SET_CALL_INDICATION);
+        call_client = self->voice_client;
+        aidl_iface = MTK_AIDL_VOICE;
+    } else {
+        code = mtk_radio_ext_req_code_for(self,
+            MTK_RADIO_REQ_SET_CALL_INDICATION);
+        call_client = self->client;
+        aidl_iface = MTK_AIDL_NONE;
+    }
+
+    req = gbinder_client_new_request2(call_client, code);
     gbinder_local_request_init_writer(req, &writer);
     gbinder_writer_append_int32(&writer, serial);
     gbinder_writer_append_int32(&writer, IMS_ALLOW_INCOMING_CALL_INDICATION);
     gbinder_writer_append_int32(&writer, atoi(MAYBE_HIDL_STRING(notification->callId)));
     gbinder_writer_append_int32(&writer, atoi(MAYBE_HIDL_STRING(notification->seqNo)));
     gbinder_writer_append_int32(&writer, -1);
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        gbinder_writer_append_int32(&writer, MTK_AIDL_CLIENT_IMS);
+    }
 
-    mtk_radio_ext_call(self, code, serial, req, NULL, NULL, NULL);
+    mtk_radio_ext_call(self, code, serial, aidl_iface, req, NULL, NULL, NULL);
     gbinder_local_request_unref(req);
 }
 
@@ -360,10 +409,19 @@ mtk_radio_ext_indication(
 {
     MtkRadioExt* self = THIS(user_data);
     const char* iface = gbinder_remote_request_interface(req);
+    MTK_AIDL_INTERFACE aidl_iface = MTK_AIDL_NONE;
     GBinderReader args;
 
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        if (g_str_equal(iface, MTK_RADIO_AIDL_IMS_INDICATION)) {
+            aidl_iface = MTK_AIDL_IMS;
+        } else if (g_str_equal(iface, MTK_RADIO_AIDL_VOICE_INDICATION)) {
+            aidl_iface = MTK_AIDL_VOICE;
+        }
+    }
+
     gbinder_remote_request_init_reader(req, &args);
-    mtk_radio_ext_log_ind(self, code);
+    mtk_radio_ext_log_ind(self, aidl_iface, code);
     mtk_radio_ext_dump_data(&args);
 
     if (self->iface && self->iface->handle_indication &&
@@ -389,17 +447,21 @@ mtk_radio_ext_response(
 {
     MtkRadioExt* self = THIS(user_data);
     const char* iface = gbinder_remote_request_interface(req);
+    MTK_AIDL_INTERFACE aidl_iface;
     GBinderReader reader;
     const RadioResponseInfo* info = NULL;
     RadioResponseInfo parsed_info;
 
     gbinder_remote_request_init_reader(req, &reader);
 
+    // MTK_AIDL_NONE for HIDL
+    aidl_iface = self->iface->response_aidl_iface(iface);
+
     if (self->iface->read_response_info(&reader, &parsed_info)) {
         info = &parsed_info;
     }
 
-    mtk_radio_ext_log_resp(self, code, info ? info->serial : 0);
+    mtk_radio_ext_log_resp(self, aidl_iface, code, info ? info->serial : 0);
     mtk_radio_ext_dump_data(&reader);
 
     if (info && info->serial) {
@@ -410,7 +472,8 @@ mtk_radio_ext_response(
            interface the request was originally sent on. */
         gboolean code_match = FALSE;
         if (req) {
-            if (req->response_code == code) {
+            if (req->response_code == code &&
+                req->aidl_iface == aidl_iface) {
                 code_match = TRUE;
             }
         }
@@ -433,8 +496,8 @@ mtk_radio_ext_response(
             }
         }
     } else {
-        DBG("Failed to parse RadioResponseInfo %s %u",
-            iface, code);
+        DBG("Failed to parse RadioResponseInfo %s %u (aidl_iface=%d)",
+            iface, code, aidl_iface);
         *status = GBINDER_STATUS_FAILED;
     }
 
@@ -477,6 +540,9 @@ mtk_radio_ext_request_destroy(
     MtkRadioExtRequest* req = user_data;
 
     gbinder_client_cancel(req->radio->client, req->tx);
+    if (req->radio->voice_client) {
+        gbinder_client_cancel(req->radio->voice_client, req->tx);
+    }
     req->free(req);
 }
 
@@ -538,12 +604,34 @@ mtk_radio_ext_submit_request(
     MtkRadioExtRequest* request,
     gint32 code,
     gint32 serial,
+    MTK_AIDL_INTERFACE aidl_iface,
     GBinderLocalRequest* args)
 {
     MtkRadioExt* self = request->radio;
 
+    request->aidl_iface = aidl_iface;
     return (request->tx = mtk_radio_ext_call(self,
-        code, serial, args, mtk_radio_ext_request_sent, NULL, request));
+        code, serial, aidl_iface,
+        args, mtk_radio_ext_request_sent, NULL, request));
+}
+
+static
+MTK_AIDL_INTERFACE
+mtk_radio_ext_aidl_iface_for_req(
+    MtkRadioExt* self,
+    MTK_RADIO_REQ req_id,
+    gint32 req_code)
+{
+    (void)req_code;
+    if (!self || self->iface_type != MTK_RADIO_IFACE_AIDL || !self->iface) {
+        return MTK_AIDL_NONE;
+    }
+
+    if (req_id >= 0 && req_id < MTK_RADIO_REQ_COUNT) {
+        return self->iface->aidl_req_iface[req_id];
+    }
+
+    return MTK_AIDL_IMS;
 }
 
 static
@@ -562,12 +650,22 @@ mtk_radio_ext_result_request_submit(
     if (G_LIKELY(self)) {
         GBinderLocalRequest* args;
         GBinderWriter writer;
+        GBinderClient* client;
+        MTK_AIDL_INTERFACE aidl_iface =
+            mtk_radio_ext_aidl_iface_for_req(self, req_id, req_code);
         MtkRadioExtResultRequest* req =
             mtk_radio_ext_result_request_new(self, resp_code,
                 complete, destroy, user_data);
         const guint req_id = req->base.id;
 
-        args = gbinder_client_new_request2(self->client, req_code);
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+            client = (aidl_iface == MTK_AIDL_VOICE && self->voice_client) ?
+                self->voice_client : self->client;
+        } else {
+            client = self->client;
+        }
+
+        args = gbinder_client_new_request2(client, req_code);
         gbinder_local_request_init_writer(args, &writer);
         gbinder_writer_append_int32(&writer, req_id);
         if (write_args) {
@@ -578,8 +676,15 @@ mtk_radio_ext_result_request_submit(
             va_end(va);
         }
 
+        /* AIDL: append clientId as the last parameter */
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+            self->iface && self->iface->client_id >= 0) {
+            gbinder_writer_append_int32(&writer, self->iface->client_id);
+        }
+
         /* Submit the request */
-        mtk_radio_ext_submit_request(&req->base, req_code, req_id, args);
+        mtk_radio_ext_submit_request(&req->base, req_code, req_id,
+            aidl_iface, args);
         gbinder_local_request_unref(args);
         if (req->base.tx) {
             /* Success */
@@ -702,6 +807,24 @@ mtk_radio_ext_set_enabled(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        guint id = mtk_radio_ext_new_req_id();
+
+        /*
+         * setImsEnabled (AT+EIMS) does not exist in the MTK AIDL HAL.
+         * By the time this is called, setImsCfgFeatureValue has already
+         * been sent, which triggers AT+EIMSCFG containing the derived
+         * eims flag (OR of all enabled features).
+         * Report success immediately and fire the completion/destroy callbacks.
+         */
+        if (complete) {
+            complete(self, RADIO_ERROR_NONE, user_data);
+        }
+        if (destroy) {
+            destroy(user_data);
+        }
+        return id;
+    }
     return mtk_radio_ext_result_request_submit(self,
         MTK_RADIO_REQ_SET_IMS_ENABLED,
         mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_IMS_ENABLED),
@@ -867,8 +990,15 @@ mtk_radio_ext_hangup_all(
 {
     gint32 req_code, resp_code;
 
-    req_code = mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_HANGUP_ALL);
-    resp_code = mtk_radio_ext_resp_code_for(self, IMS_RADIO_RESP_HANGUP_ALL);
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        req_code = mtk_radio_ext_voice_req_code_for(self,
+            MTK_RADIO_VOICE_REQ_HANGUP_ALL);
+        resp_code = mtk_radio_ext_voice_resp_code_for(self,
+            MTK_RADIO_VOICE_RESP_HANGUP_ALL);
+    } else {
+        req_code = mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_HANGUP_ALL);
+        resp_code = mtk_radio_ext_resp_code_for(self, IMS_RADIO_RESP_HANGUP_ALL);
+    }
 
     return mtk_radio_ext_result_request_submit(self,
         MTK_RADIO_REQ_HANGUP_ALL,
@@ -915,8 +1045,13 @@ mtk_radio_ext_send_ims_sms_ex(
         self->iface->sms_ims_message(&writer, pdu, pdu_len,
             pdu_len - (smsc ? strlen(smsc) : 0));
 
+        if (self->iface->client_id >= 0) {
+            gbinder_writer_append_int32(&writer, self->iface->client_id);
+        }
+
         /* Submit the request */
-        mtk_radio_ext_submit_request(&req->base, code, req_id, args);
+        mtk_radio_ext_submit_request(&req->base, code, req_id,
+            MTK_AIDL_IMS, args);
         gbinder_local_request_unref(args);
         if (req->base.tx) {
             /* Success */
@@ -972,8 +1107,12 @@ mtk_radio_ext_finalize(
     gbinder_local_object_unref(self->ims_indication);
     gbinder_local_object_unref(self->mtk_response);
     gbinder_local_object_unref(self->mtk_indication);
+    gbinder_local_object_unref(self->voice_response);
+    gbinder_local_object_unref(self->voice_indication);
     gbinder_client_unref(self->client);
+    gbinder_client_unref(self->voice_client);
     gbinder_remote_object_unref(self->remote);
+    gbinder_remote_object_unref(self->voice_remote);
     gutil_idle_pool_unref(self->pool);
     g_hash_table_destroy(self->requests);
     g_free(self->slot);
