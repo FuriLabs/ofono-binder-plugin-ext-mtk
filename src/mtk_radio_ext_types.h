@@ -22,6 +22,18 @@
 
 #include "mtk_radio_ext_3_0_types.h"
 
+/* MTK Radio interface type (transport) enum */
+typedef enum mtk_radio_iface_type {
+    MTK_RADIO_IFACE_HIDL,
+} MTK_RADIO_IFACE_TYPE;
+
+/* MTK Radio interface version enum */
+typedef enum mtk_radio_interface {
+    MTK_RADIO_INTERFACE_NONE = -1,
+    MTK_RADIO_INTERFACE_3_0,
+    MTK_RADIO_INTERFACE_COUNT
+} MTK_RADIO_INTERFACE;
+
 /* ImsConfig.FeatureConstants in AOSP */
 typedef enum ims_feature_type {
     FEATURE_TYPE_VOICE_OVER_LTE = 0,

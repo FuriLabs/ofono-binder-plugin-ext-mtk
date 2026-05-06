@@ -1,0 +1,117 @@
+/*
+ *  oFono - Open Source Telephony - binder based adaptation MTK plugin
+ *
+ *  Copyright (C) 2026 TheKit <thekit@disroot.org>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License version 2 as
+ *  published by the Free Software Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ */
+
+#ifndef MTK_RADIO_EXT_PRIV_H
+#define MTK_RADIO_EXT_PRIV_H
+
+#include <glib-object.h>
+#include <gbinder.h>
+#include <gutil_idlepool.h>
+
+#include "mtk_radio_ext.h"
+#include "mtk_radio_ext_iface.h"
+
+struct mtk_radio_ext {
+    GObject parent;
+    char* slot;
+    const MtkRadioExtIface* iface;
+    GBinderClient* client;
+    GBinderRemoteObject* remote;
+    MTK_RADIO_IFACE_TYPE iface_type;
+    MTK_RADIO_INTERFACE iface_version;
+    GBinderLocalObject* ims_response;
+    GBinderLocalObject* ims_indication;
+    GBinderLocalObject* mtk_response;
+    GBinderLocalObject* mtk_indication;
+    GUtilIdlePool* pool;
+    GHashTable* requests;
+};
+
+GBinderLocalReply*
+mtk_radio_ext_response(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data) G_GNUC_INTERNAL;
+
+GBinderLocalReply*
+mtk_radio_ext_indication(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data) G_GNUC_INTERNAL;
+
+gint32
+mtk_radio_ext_req_code_for(
+    MtkRadioExt* self,
+    MTK_RADIO_REQ req_id) G_GNUC_INTERNAL;
+
+gint32
+mtk_radio_ext_voice_req_code_for(
+    MtkRadioExt* self,
+    MTK_RADIO_VOICE_REQ req_id) G_GNUC_INTERNAL;
+
+guint
+mtk_radio_ext_new_req_id(void) G_GNUC_INTERNAL;
+
+gulong
+mtk_radio_ext_call(
+    MtkRadioExt* self,
+    gint32 code,
+    gint32 serial,
+    GBinderLocalRequest* req,
+    GBinderClientReplyFunc reply,
+    GDestroyNotify destroy,
+    void* user_data) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_log_req(
+    MtkRadioExt* self,
+    guint32 code,
+    guint32 serial) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_dump_request(
+    GBinderLocalRequest* args) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_call_info(
+    MtkRadioExt* self,
+    guint call_id,
+    guint msg_type,
+    guint call_mode,
+    const char* number) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_ims_reg_status(
+    MtkRadioExt* self,
+    guint report_type) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_ims_registration_info(
+    MtkRadioExt* self,
+    gint register_state,
+    gint capability) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_submit_call_indication(
+    MtkRadioExt* self,
+    const IncomingCallNotification* notification) G_GNUC_INTERNAL;
+
+#endif /* MTK_RADIO_EXT_PRIV_H */
