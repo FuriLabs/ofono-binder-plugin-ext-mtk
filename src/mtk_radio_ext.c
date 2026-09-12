@@ -146,7 +146,8 @@ mtk_radio_ext_new_req_id(void)
 static const MtkRadioExtIface* const mtk_radio_ext_ifaces[] = {
     &mtk_radio_ext_iface_aidl,
     &mtk_radio_ext_iface_hidl_3_0,
-    &mtk_radio_ext_iface_hidl_2_0
+    &mtk_radio_ext_iface_hidl_2_0,
+    &mtk_radio_ext_iface_hidl_1_0
 };
 
 inline

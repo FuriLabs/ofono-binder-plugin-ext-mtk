@@ -108,6 +108,7 @@ struct mtk_radio_ext_iface {
         GBinderRemoteObject* remote);
 };
 
+extern const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0;
 extern const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0;
 extern const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0;
 extern const MtkRadioExtIface mtk_radio_ext_iface_aidl;
