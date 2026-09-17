@@ -1052,7 +1052,8 @@ mtk_radio_ext_send_ims_sms_ex(
 
         /* Submit the request */
         mtk_radio_ext_submit_request(&req->base, code, req_id,
-            MTK_AIDL_IMS, args);
+            mtk_radio_ext_aidl_iface_for_req(self,
+                MTK_RADIO_REQ_SEND_IMS_SMS_EX, code), args);
         gbinder_local_request_unref(args);
         if (req->base.tx) {
             /* Success */
