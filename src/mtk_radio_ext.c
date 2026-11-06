@@ -384,6 +384,39 @@ mtk_radio_ext_submit_call_indication(
     gbinder_local_request_unref(req);
 }
 
+void
+mtk_radio_ext_ims_bearer_state_confirm(
+    MtkRadioExt* self,
+    gint32 aid,
+    gint32 action)
+{
+    const gint32 code = mtk_radio_ext_req_code_for(self,
+        MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM);
+    const guint serial = mtk_radio_ext_new_req_id();
+    GBinderLocalRequest* req;
+    GBinderWriter writer;
+
+    if (code < 0) {
+        DBG("%s: imsBearerStateConfirm not supported", self->slot);
+        return;
+    }
+
+    req = gbinder_client_new_request2(self->client, code);
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_int32(&writer, serial);
+    gbinder_writer_append_int32(&writer, aid);
+    gbinder_writer_append_int32(&writer, action);
+    gbinder_writer_append_int32(&writer, 0); /* success */
+    if (self->iface->client_id >= 0) {
+        gbinder_writer_append_int32(&writer, self->iface->client_id);
+    }
+
+    mtk_radio_ext_call(self, code, serial,
+        self->iface->aidl_req_iface[MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM],
+        req, NULL, NULL, NULL);
+    gbinder_local_request_unref(req);
+}
+
 static
 void
 mtk_radio_ext_dispatch_ims_indication_cb(

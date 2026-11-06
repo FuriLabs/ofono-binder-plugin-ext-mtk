@@ -117,6 +117,12 @@ mtk_radio_ext_emit_ims_registration_info(
     gint capability) G_GNUC_INTERNAL;
 
 void
+mtk_radio_ext_ims_bearer_state_confirm(
+    MtkRadioExt* self,
+    gint32 aid,
+    gint32 action) G_GNUC_INTERNAL;
+
+void
 mtk_radio_ext_submit_call_indication(
     MtkRadioExt* self,
     const IncomingCallNotification* notification) G_GNUC_INTERNAL;

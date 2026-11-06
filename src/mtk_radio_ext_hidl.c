@@ -722,6 +722,30 @@ mtk_radio_ext_hidl_handle_ims_cfg_feature_changed(
 }
 
 static gboolean
+mtk_radio_ext_hidl_handle_ims_bearer_state_notify(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    GBinderReader reader;
+    gint32 aid = 0;
+    gint32 action = 0;
+    const char* capability;
+
+    gbinder_reader_copy(&reader, args);
+    if (!gbinder_reader_read_int32(&reader, &aid) ||
+        !gbinder_reader_read_int32(&reader, &action)) {
+        return FALSE;
+    }
+    capability = gbinder_reader_read_hidl_string_c(&reader);
+    DBG("%s: IMS bearer (imsBearerStateNotify): aid: %d, action: %d (%s), type: %s",
+        self->slot, aid, action, action ? "activate" : "deactivate",
+        capability ? capability : "");
+
+    mtk_radio_ext_ims_bearer_state_confirm(self, aid, action);
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_hidl_handle_ims_indication(
     MtkRadioExt* self,
     IMS_RADIO_IND ind_id,
@@ -760,6 +784,8 @@ mtk_radio_ext_hidl_handle_ims_indication(
         return mtk_radio_ext_hidl_handle_speech_codec_info_indication(self, args);
     case IMS_RADIO_IND_IMS_CFG_FEATURE_CHANGED:
         return mtk_radio_ext_hidl_handle_ims_cfg_feature_changed(self, args);
+    case IMS_RADIO_IND_IMS_BEARER_STATE_NOTIFY:
+        return mtk_radio_ext_hidl_handle_ims_bearer_state_notify(self, args);
     default:
         return FALSE;
     }

@@ -36,6 +36,7 @@
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_IMS_CALL_3_0(c) \
     c(14, 7, setImsEnabled, SET_IMS_ENABLED) \
+    c(26, 23, imsBearerStateConfirm, IMS_BEARER_STATE_CONFIRM) \
     c(15, 8, setImsCfg, SET_IMS_CFG) \
     c(48, 1, hangupAll, HANGUP_ALL) \
     c(49, 2, setCallIndication, SET_CALL_INDICATION) \

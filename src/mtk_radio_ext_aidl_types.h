@@ -51,6 +51,7 @@
 /* IMtkRadioExIms request transaction codes */
 /* c(offset, callName, CALL_NAME) */
 #define MTK_RADIO_AIDL_IMS_CALL(c) \
+    c(0,  imsBearerStateConfirm,  IMS_BEARER_STATE_CONFIRM) \
     c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
     c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
     c(40, setImscfg,              SET_IMS_CFG) \
@@ -61,6 +62,7 @@
 /* IMtkRadioExImsResponse transaction codes */
 /* c(offset, callName, CALL_NAME) */
 #define MTK_RADIO_AIDL_IMS_RESP(c) \
+    c(0,  imsBearerStateConfirmResponse, IMS_BEARER_STATE_CONFIRM) \
     c(4,  sendImsSmsExResponse,          SEND_IMS_SMS_EX) \
     c(34, setImscfgResponse,             SET_IMS_CFG) \
     c(36, setImsCfgFeatureValueResponse, SET_IMS_CFG_FEATURE_VALUE)
