@@ -28,6 +28,12 @@ typedef void (*MtkRadioExtResultFunc)(
     int result,
     void* user_data);
 
+typedef void (*MtkRadioExtSmsResultFunc)(
+    MtkRadioExt* radio,
+    int result,
+    guint msg_ref,
+    void* user_data);
+
 typedef void (*MtkRadioExtImsRegStatusFunc)(
     MtkRadioExt* radio,
     guint status,
@@ -133,7 +139,7 @@ mtk_radio_ext_send_ims_sms_ex(
     const char* smsc,
     const void* pdu,
     gsize pdu_len,
-    MtkRadioExtResultFunc complete,
+    MtkRadioExtSmsResultFunc complete,
     GDestroyNotify destroy,
     void* user_data);
 

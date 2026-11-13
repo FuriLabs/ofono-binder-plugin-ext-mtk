@@ -42,6 +42,11 @@ typedef gboolean (*MtkRadioExtReadResponseInfoFunc)(
     GBinderReader* reader,
     RadioResponseInfo* out);
 
+typedef gboolean (*MtkRadioExtReadSendSmsResultFunc)(
+    const GBinderReader* args,
+    guint* msg_ref,
+    gint* error_code);
+
 typedef MTK_AIDL_INTERFACE (*MtkRadioExtResponseAidlIfaceFunc)(
     const char* iface_name);
 
@@ -96,6 +101,7 @@ struct mtk_radio_ext_iface {
     MtkRadioExtNameFunc ind_name;
 
     MtkRadioExtReadResponseInfoFunc read_response_info;
+    MtkRadioExtReadSendSmsResultFunc read_send_sms_result;
     MtkRadioExtResponseAidlIfaceFunc response_aidl_iface;
     MtkRadioExtHandleIndicationFunc handle_indication;
     MtkRadioExtHandleImsIndicationFunc handle_ims_indication;
