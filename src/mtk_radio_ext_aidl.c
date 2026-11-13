@@ -212,6 +212,35 @@ mtk_radio_ext_aidl_read_response_info(
     return FALSE;
 }
 
+static gboolean
+mtk_radio_ext_aidl_read_send_sms_result(
+    const GBinderReader* args,
+    guint* msg_ref,
+    gint* error_code)
+{
+    GBinderReader reader;
+    gint32 non_null = 0;
+    guint32 psize = 0;
+    gint32 ref = 0;
+    gint32 err = 0;
+    char* ack_pdu;
+
+    gbinder_reader_copy(&reader, args);
+    if (!gbinder_reader_read_int32(&reader, &non_null) || !non_null ||
+        !gbinder_reader_read_uint32(&reader, &psize) ||
+        !gbinder_reader_read_int32(&reader, &ref)) {
+        return FALSE;
+    }
+    ack_pdu = gbinder_reader_read_string16(&reader);
+    g_free(ack_pdu);
+    if (!gbinder_reader_read_int32(&reader, &err)) {
+        return FALSE;
+    }
+    *msg_ref = ref;
+    *error_code = err;
+    return TRUE;
+}
+
 static MTK_AIDL_INTERFACE
 mtk_radio_ext_aidl_response_aidl_iface(
     const char* iface_name)
@@ -997,6 +1026,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .resp_name = mtk_radio_ext_aidl_resp_name,
     .ind_name = mtk_radio_ext_aidl_ind_name,
     .read_response_info = mtk_radio_ext_aidl_read_response_info,
+    .read_send_sms_result = mtk_radio_ext_aidl_read_send_sms_result,
     .response_aidl_iface = mtk_radio_ext_aidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_aidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_aidl_handle_ims_indication,
