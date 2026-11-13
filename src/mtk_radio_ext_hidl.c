@@ -314,6 +314,25 @@ mtk_radio_ext_hidl_read_response_info(
     return FALSE;
 }
 
+static gboolean
+mtk_radio_ext_hidl_read_send_sms_result(
+    const GBinderReader* args,
+    guint* msg_ref,
+    gint* error_code)
+{
+    GBinderReader reader;
+    const RadioSendSmsResult* res;
+
+    gbinder_reader_copy(&reader, args);
+    res = gbinder_reader_read_hidl_struct(&reader, RadioSendSmsResult);
+    if (res) {
+        *msg_ref = res->messageRef;
+        *error_code = res->errorCode;
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static MTK_AIDL_INTERFACE
 mtk_radio_ext_hidl_response_aidl_iface(
     const char* iface_name)
@@ -1027,6 +1046,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .resp_name = mtk_radio_ext_hidl_1_0_resp_name,
     .ind_name = mtk_radio_ext_hidl_1_0_ind_name,
     .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .read_send_sms_result = mtk_radio_ext_hidl_read_send_sms_result,
     .response_aidl_iface = mtk_radio_ext_hidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_hidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
@@ -1077,6 +1097,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .resp_name = mtk_radio_ext_hidl_2_0_resp_name,
     .ind_name = mtk_radio_ext_hidl_2_0_ind_name,
     .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .read_send_sms_result = mtk_radio_ext_hidl_read_send_sms_result,
     .response_aidl_iface = mtk_radio_ext_hidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_hidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
@@ -1131,6 +1152,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .resp_name = mtk_radio_ext_hidl_3_0_resp_name,
     .ind_name = mtk_radio_ext_hidl_3_0_ind_name,
     .read_response_info = mtk_radio_ext_hidl_read_response_info,
+    .read_send_sms_result = mtk_radio_ext_hidl_read_send_sms_result,
     .response_aidl_iface = mtk_radio_ext_hidl_response_aidl_iface,
     .handle_indication = mtk_radio_ext_hidl_handle_indication,
     .handle_ims_indication = mtk_radio_ext_hidl_handle_ims_indication,
