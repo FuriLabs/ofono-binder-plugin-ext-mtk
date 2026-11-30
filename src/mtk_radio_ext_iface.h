@@ -34,8 +34,7 @@ typedef const char* (*MtkRadioExtNameFunc)(
 
 typedef void (*MtkRadioExtSmsWriterFunc)(
     GBinderWriter* writer,
-    const unsigned char* pdu,
-    int pdu_len,
+    const unsigned char* tpdu,
     int tpdu_len);
 
 typedef gboolean (*MtkRadioExtReadResponseInfoFunc)(

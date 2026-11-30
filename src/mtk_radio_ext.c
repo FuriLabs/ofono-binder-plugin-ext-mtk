@@ -1151,10 +1151,12 @@ mtk_radio_ext_set_wifi_ip_address(
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
     /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
+    /* NetworkManager may not have an address or a gateway (yet) */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
-        iface, ipv4_addr, ipv4_prefix_len_str,
-        ipv4_gateway, dns_count_str, dns_servers);
+        iface, ipv4_addr ? ipv4_addr : "", ipv4_prefix_len_str,
+        ipv4_gateway ? ipv4_gateway : "", dns_count_str,
+        dns_servers ? dns_servers : "");
 }
 
 static
@@ -1206,8 +1208,6 @@ mtk_radio_ext_send_ims_sms_ex(
             mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SEND_IMS_SMS_EX);
         const guint resp_code =
             mtk_radio_ext_resp_code_for(self, IMS_RADIO_RESP_SEND_IMS_SMS_EX);
-        const gsize smsc_len = smsc ? strlen(smsc) : 0;
-        const gssize tpdu_len = (gssize)pdu_len - (gssize)smsc_len;
         GBinderClient* client = self->client;
         GBinderLocalRequest* args = gbinder_client_new_request2(client, code);
         GBinderWriter writer;
@@ -1216,18 +1216,14 @@ mtk_radio_ext_send_ims_sms_ex(
                 complete, destroy, user_data);
         const guint req_id = req->base.id;
 
-        DBG("%s: sendImsSmsEx request id=%u code=%u expected_resp=%u pdu_len=%u smsc_len=%u tpdu_len=%d",
-            self->slot, req_id, code, resp_code,
-            (unsigned int)pdu_len, (unsigned int)smsc_len, (int)tpdu_len);
-        if (tpdu_len < 0) {
-            DBG("%s: sendImsSmsEx suspicious lengths: tpdu_len is negative", self->slot);
-        }
+        DBG("%s: sendImsSmsEx request id=%u code=%u expected_resp=%u pdu_len=%u",
+            self->slot, req_id, code, resp_code, (unsigned int)pdu_len);
 
         gbinder_local_request_init_writer(args, &writer);
         gbinder_writer_append_int32(&writer, req_id);
 
-        self->iface->sms_ims_message(&writer, pdu, pdu_len,
-            pdu_len - (smsc ? strlen(smsc) : 0));
+        /* The PDU is the TPDU alone, the SMSC isn't part of it */
+        self->iface->sms_ims_message(&writer, pdu, (int)pdu_len);
 
         if (self->iface->client_id >= 0) {
             gbinder_writer_append_int32(&writer, self->iface->client_id);
