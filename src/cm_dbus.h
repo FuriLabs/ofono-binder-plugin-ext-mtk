@@ -44,7 +44,7 @@ typedef struct cm_wifi {
     const char* bssid;      /* the access point's MAC address */
     guint mtu;
     const char* mac;        /* our own */
-    guint strength;         /* ConnMan's 0 to 100: the RSSI plus 120 */
+    guint strength;         /* the RSSI plus 120, as ConnMan has it */
 } CmWifi;
 
 typedef
