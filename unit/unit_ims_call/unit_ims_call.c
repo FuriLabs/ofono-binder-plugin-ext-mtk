@@ -15,6 +15,7 @@
 #include "mtk_ims_call.h"
 
 #include <binder_ext_call.h>
+#include <binder_ext_ims_impl.h>
 
 #include <radio_request.h>
 #include <radio_voice_types.h>
@@ -185,6 +186,50 @@ test_direction(void)
     g_assert(!(binder_ext_call_get_calls(ext)[1]->flags &
         BINDER_EXT_CALL_FLAG_INCOMING));
     teardown(ext);
+}
+
+/* Calls over Wi-Fi say so, and follow IMS from one network to the other */
+static
+void
+test_iwlan(void)
+{
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    BinderExtCall* ext = setup();
+    const BinderExtCallInfo* const* calls;
+
+    test_radio_ims_bearer(MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(changes, == ,0);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_SETUP, "111");
+    calls = binder_ext_call_get_calls(ext);
+    g_assert(calls[0]->flags & BINDER_EXT_CALL_FLAG_IMS);
+    g_assert(calls[0]->flags & BINDER_EXT_CALL_FLAG_IWLAN);
+
+    /* Handed over to LTE: the call says it, once */
+    changes = 0;
+    test_radio_ims_bearer(MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(changes, == ,1);
+    calls = binder_ext_call_get_calls(ext);
+    g_assert(calls[0]->flags & BINDER_EXT_CALL_FLAG_IMS);
+    g_assert(!(calls[0]->flags & BINDER_EXT_CALL_FLAG_IWLAN));
+
+    /* Unknown is not Wi-Fi, and no change */
+    test_radio_ims_bearer(MTK_IMS_BEARER_UNKNOWN);
+    g_assert_cmpint(changes, == ,1);
+
+    /* A new call on LTE stays off Wi-Fi, then both move to Wi-Fi */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ALERT, "222");
+    calls = binder_ext_call_get_calls(ext);
+    g_assert(!(calls[1]->flags & BINDER_EXT_CALL_FLAG_IWLAN));
+    changes = 0;
+    test_radio_ims_bearer(MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(changes, == ,1);
+    calls = binder_ext_call_get_calls(ext);
+    g_assert(calls[0]->flags & BINDER_EXT_CALL_FLAG_IWLAN);
+    g_assert(calls[1]->flags & BINDER_EXT_CALL_FLAG_IWLAN);
+    teardown(ext);
+#else
+    g_test_skip("built for IMS extension interface version < 2");
+#endif
 }
 
 static
@@ -1499,6 +1544,7 @@ main(
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ims_call/list_terminated", test_list_terminated);
     g_test_add_func("/ims_call/direction", test_direction);
+    g_test_add_func("/ims_call/iwlan", test_iwlan);
     g_test_add_func("/ims_call/states", test_states);
     g_test_add_func("/ims_call/disconnect", test_disconnect);
     g_test_add_func("/ims_call/dial_ends_before_ringing",
