@@ -6,6 +6,7 @@ Summary: MediaTek IRadio extension ofono binder plugin
 License: BSD
 URL: https://github.com/monich/ofono-binder-plugin-ext-sample
 Source: %{name}-%{version}.tar.bz2
+Provides: ofono-ims-support
 
 BuildRequires: ofono-devel
 BuildRequires: pkgconfig
@@ -13,6 +14,7 @@ BuildRequires: pkgconfig(glib-2.0)
 BuildRequires: pkgconfig(libglibutil)
 BuildRequires: pkgconfig(libgbinder-radio)
 BuildRequires: pkgconfig(libofonobinderpluginext)
+BuildRequires: libhybris-devel
 
 %define plugin_dir %(pkg-config ofono --variable=plugindir)
 %define config_dir /etc/ofono/binder.d/

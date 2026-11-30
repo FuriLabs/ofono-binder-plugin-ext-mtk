@@ -15,14 +15,29 @@
  */
 
 #include "nm_dbus.h"
+#include "mtk_util.h"
 #include <gio/gio.h>
-#include <arpa/inet.h>
+#include <string.h>
 
 #define NM_DBUS_SERVICE "org.freedesktop.NetworkManager"
 #define NM_DBUS_PATH "/org/freedesktop/NetworkManager"
 #define NM_DBUS_INTERFACE "org.freedesktop.NetworkManager"
 #define NM_DEVICE_INTERFACE "org.freedesktop.NetworkManager.Device"
 #define NM_IP4CONFIG_INTERFACE "org.freedesktop.NetworkManager.IP4Config"
+
+/* Someone else may hold the proxy, it must not call us after this */
+static
+void
+nm_info_release_proxy(
+    GDBusProxy** proxy,
+    NMInfo* nm_info)
+{
+    if (*proxy) {
+        g_signal_handlers_disconnect_by_data(*proxy, nm_info);
+        g_object_unref(*proxy);
+        *proxy = NULL;
+    }
+}
 
 void
 nm_info_free(
@@ -34,48 +49,12 @@ nm_info_free(
     g_free(nm_info->ipv4_addr);
     g_free(nm_info->ipv4_gateway);
     g_free(nm_info->dns_servers);
-    if (nm_info->iface_proxy) {
-        g_object_unref(nm_info->iface_proxy);
-    }
-    if (nm_info->ip4config_proxy) {
-        g_object_unref(nm_info->ip4config_proxy);
-    }
+    nm_info_release_proxy(&nm_info->iface_proxy, nm_info);
+    nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
     if (nm_info->connection) {
         g_object_unref(nm_info->connection);
     }
     memset(nm_info, 0, sizeof(NMInfo));
-}
-
-static
-void
-update_dns_servers(
-    NMInfo* nm_info,
-    GVariant* nameservers)
-{
-    if (nameservers) {
-        GString* dns_string = g_string_new(NULL);
-        gsize i, length;
-
-        length = g_variant_n_children(nameservers);
-        nm_info->dns_count = length;
-
-        for (i = 0; i < length; i++) {
-            GVariant* addr_variant = g_variant_get_child_value(nameservers, i);
-            if (g_variant_is_of_type(addr_variant, G_VARIANT_TYPE_UINT32)) {
-                guint32 addr = g_variant_get_uint32(addr_variant);
-                char ip_str[INET_ADDRSTRLEN];
-                inet_ntop(AF_INET, &addr, ip_str, INET_ADDRSTRLEN);
-                g_string_append(dns_string, ip_str);
-            }
-            if (i < length - 1) {
-                g_string_append(dns_string, ", ");
-            }
-            g_variant_unref(addr_variant);
-        }
-
-        g_free(nm_info->dns_servers);
-        nm_info->dns_servers = g_string_free(dns_string, FALSE);
-    }
 }
 
 static
@@ -127,8 +106,9 @@ update_ip4_info(
     }
 
     nameservers = g_dbus_proxy_get_cached_property(proxy, "Nameservers");
-    update_dns_servers(nm_info, nameservers);
     if (nameservers) {
+        nm_info->dns_servers = mtk_util_dns_servers(nameservers,
+            &nm_info->dns_count);
         g_variant_unref(nameservers);
     }
 
@@ -156,6 +136,9 @@ on_ip4config_properties_changed(
             g_strcmp0(key, "Gateway") == 0 ||
             g_strcmp0(key, "Nameservers") == 0) {
             update_ip4_info(nm_info, proxy);
+
+            /* The loop only frees the value if it runs to the end */
+            g_variant_unref(value);
             break;
         }
     }
@@ -169,8 +152,12 @@ setup_ip4config_proxy(
 {
     GError* error = NULL;
 
-    if (nm_info->ip4config_proxy)
-        g_object_unref(nm_info->ip4config_proxy);
+    nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
+
+    /* "/" means that the device has no IPv4 configuration */
+    if (!g_strcmp0(ip4config_path, "/")) {
+        return;
+    }
 
     nm_info->ip4config_proxy = g_dbus_proxy_new_sync(nm_info->connection,
                                             G_DBUS_PROXY_FLAGS_NONE,
@@ -205,11 +192,9 @@ on_interface_properties_changed(
     g_variant_iter_init(&iter, changed_properties);
     while (g_variant_iter_loop(&iter, "{&sv}", &key, &value)) {
         if (g_strcmp0(key, "Ip4Config") == 0) {
-            const gchar* ip4config_path;
-
-            ip4config_path = g_variant_get_string(value, NULL);
             if (g_variant_is_of_type(value, G_VARIANT_TYPE_OBJECT_PATH)) {
-                setup_ip4config_proxy(nm_info, ip4config_path);
+                setup_ip4config_proxy(nm_info,
+                    g_variant_get_string(value, NULL));
             }
         }
     }
@@ -255,7 +240,7 @@ find_iface(
     }
 
     g_variant_get(result, "(ao)", &iter);
-    while (g_variant_iter_loop(iter, "o", &object_path)) {
+    while (g_variant_iter_next(iter, "&o", &object_path)) {
         GDBusProxy* device_proxy;
 
         device_proxy = g_dbus_proxy_new_sync(nm_info->connection,
@@ -316,7 +301,7 @@ nm_initialize(
 {
     GError* error = NULL;
 
-    memset(nm_info, 0, sizeof(NMInfo));
+    nm_info_free(nm_info);
     nm_info->connection = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
     if (error) {
         g_error_free(error);

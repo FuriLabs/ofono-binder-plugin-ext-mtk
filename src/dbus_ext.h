@@ -21,29 +21,31 @@
 #include <glib.h>
 
 typedef struct mtk_radio_ext MtkRadioExt;
+typedef struct dbus_ext DBusExt;
 
-gboolean
-dbus_ext_init(
-  MtkRadioExt* self,
-  const char* slot);
+/* Returns FALSE if the command could not be sent */
+typedef gboolean (*AtCommandDispatchFunc)(
+    MtkRadioExt* radio,
+    guint32 serial,
+    const char* command);
+
+DBusExt*
+dbus_ext_new(
+    MtkRadioExt* radio,
+    const char* slot,
+    AtCommandDispatchFunc dispatch);
 
 void
-dbus_ext_cleanup(
-    MtkRadioExt* self);
+dbus_ext_free(
+    DBusExt* self);
 
 gboolean
 dbus_ext_handle_atci_response(
-    MtkRadioExt* self,
+    DBusExt* self,
     guint32 serial,
+    gboolean ok,
     const void* response,
     gsize len);
-
-typedef void (*AtCommandDispatchFunc)(MtkRadioExt* self, guint32 serial, const char* command);
-
-void
-dbus_ext_register_dispatch_func(
-    MtkRadioExt* self,
-    AtCommandDispatchFunc func);
 
 #endif /* DBUS_EXT_H */
 
