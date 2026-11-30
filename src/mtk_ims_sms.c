@@ -44,7 +44,6 @@ typedef struct mtk_ims_sms {
 
 typedef struct mtk_ims_sms_result_request {
     int ref_count;
-    MtkImsSms* self;
     BinderExtSms* ext;
     BinderExtSmsSendFunc complete;
     GDestroyNotify destroy;
@@ -81,7 +80,7 @@ static guint mtk_ims_sms_signals[SIGNAL_COUNT] = { 0 };
 static
 MtkImsSmsResultRequest*
 mtk_ims_sms_result_request_new(
-    MtkImsSms* self,
+    BinderExtSms* ext,
     BinderExtSmsSendFunc complete,
     GDestroyNotify destroy,
     void* user_data)
@@ -90,7 +89,7 @@ mtk_ims_sms_result_request_new(
         g_slice_new0(MtkImsSmsResultRequest);
 
     req->ref_count = 1;
-    req->self = self;
+    req->ext = binder_ext_sms_ref(ext);
     req->complete = complete;
     req->destroy = destroy;
     req->user_data = user_data;
@@ -150,7 +149,7 @@ mtk_ims_sms_result_callback(
     }
 
     if (req->complete) {
-        req->complete(BINDER_EXT_SMS(req->self), send_result, msg_ref,
+        req->complete(req->ext, send_result, msg_ref,
             req->user_data);
     }
 }
@@ -179,7 +178,7 @@ mtk_ims_sms_send(
 
     DBG("Sending SMS over IMS: smsc=%s, pdu_len=%zu, msg_ref=%u", smsc, pdu_len, msg_ref);
 
-    req = mtk_ims_sms_result_request_new(self, complete, destroy, user_data);
+    req = mtk_ims_sms_result_request_new(ext, complete, destroy, user_data);
 
     ret = mtk_radio_ext_send_ims_sms_ex(self->radio_ext, smsc, pdu, pdu_len,
                                         mtk_ims_sms_result_callback,
@@ -187,6 +186,8 @@ mtk_ims_sms_send(
                                         req);
 
     if (ret == 0) {
+        /* The caller releases its own data on failure */
+        req->destroy = NULL;
         mtk_ims_sms_result_request_unref(req);
     }
 
@@ -199,7 +200,7 @@ mtk_ims_sms_cancel(
     BinderExtSms* ext,
     guint id)
 {
-    DBG("cancel is not implemented yet");
+    mtk_radio_ext_cancel(THIS(ext)->radio_ext, id);
 }
 
 static

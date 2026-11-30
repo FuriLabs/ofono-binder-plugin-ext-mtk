@@ -1,0 +1,117 @@
+# Accepted static analysis findings, see README
+clang-analyze: src/mtk_ims_call.c: Loss of sign in implicit conversion [alpha.core.Conversion]
+  why: -1 is the size placeholder of a parcelable, written as the guint32 gbinder_writer_append_int32 takes and overwritten after
+clang-analyze: src/mtk_radio_ext.c: Cast a region whose size is not a multiple of the destination type size [alpha.core.CastSize]
+  why: requests are allocated with the size of the derived type
+clang-analyze: src/mtk_radio_ext.c: Loss of precision in implicit conversion [alpha.core.Conversion]
+  why: request and response codes come from the interface tables, small non-negative numbers for every request that is sent
+clang-analyze: src/mtk_radio_ext.c: Loss of sign in implicit conversion [alpha.core.Conversion]
+  why: request serial, a small counter sent as int32
+clang-analyze: src/mtk_radio_ext_aidl.c: Loss of sign in implicit conversion [alpha.core.Conversion]
+  why: -1 is the size placeholder of a parcelable, written as the guint32 gbinder_writer_append_int32 takes and overwritten after
+clang-tidy: src/binder_util.c: The value '12' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '14' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '15' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '1597440' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '175624' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '1764872' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '1830414' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '23' provided to the cast expression is not in the valid range of values for 'radio_pref_net_type' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '24' provided to the cast expression is not in the valid range of values for 'radio_pref_net_type' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '241166' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '26' provided to the cast expression is not in the valid range of values for 'radio_pref_net_type' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '28' provided to the cast expression is not in the valid range of values for 'radio_pref_net_type' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '3' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '548864' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '6' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '65542' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '7' provided to the cast expression is not in the valid range of values for 'ofono_radio_access_mode' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '716296' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: The value '781838' provided to the cast expression is not in the valid range of values for 'radio_access_family' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/binder_util.c: narrowing conversion from 'unsigned long' to signed type 'gssize' (aka 'long') is implementation-defined [bugprone-narrowing-conversions]
+  why: hex string lengths, far below the limit of gssize
+clang-tidy: src/binder_util.c: performing an implicit widening conversion to type 'gsize' (aka 'unsigned long') of a multiplication performed in type 'guint' (aka 'unsigned int') [bugprone-implicit-widening-of-multiplication-result]
+  why: small hex string length, cannot overflow guint
+clang-tidy: src/binder_util.c: switch has 2 consecutive identical branches [bugprone-branch-clone]
+  why: separate cases kept for readability, each maps to its own protocol value
+clang-tidy: src/binder_util.c: switching on non-enum value without default case may not cover all cases [bugprone-switch-missing-default-case]
+  why: deliberate cast to int: the switch covers values outside the declared enum, unknown ones fall through to the code after it
+clang-tidy: src/mtk_ims.c: suspicious comparison of 'sizeof(expr)' to a constant [bugprone-sizeof-expression]
+  why: comes from the G_DEFINE_TYPE/GObject macros
+clang-tidy: src/mtk_ims_call.c: The value '-2' provided to the cast expression is not in the valid range of values for 'binder_ext_call_state' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: bit masks and the internal enum extensions are stored in the enum types on purpose, as in ofono-binder-plugin
+clang-tidy: src/mtk_ims_call.c: suspicious comparison of 'sizeof(expr)' to a constant [bugprone-sizeof-expression]
+  why: comes from the G_DEFINE_TYPE/GObject macros
+clang-tidy: src/mtk_ims_call.c: switch has 2 consecutive identical branches [bugprone-branch-clone]
+  why: separate cases kept for readability, each maps to its own protocol value
+clang-tidy: src/mtk_ims_call.c: the result from calling 'memcpy' is not null-terminated [bugprone-not-null-terminated-result]
+  why: the destination comes from g_malloc0 with room for the NUL
+clang-tidy: src/mtk_ims_sms.c: suspicious comparison of 'sizeof(expr)' to a constant [bugprone-sizeof-expression]
+  why: comes from the G_DEFINE_TYPE/GObject macros
+clang-tidy: src/mtk_radio_ext.c: 'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead [cert-err34-c]
+  why: strings from the modem, checked to be NUL terminated first; a bad value only goes back to the modem as a call id it rejects
+clang-tidy: src/mtk_radio_ext.c: narrowing conversion from 'guint' (aka 'unsigned int') to signed type 'gint32' (aka 'int') is implementation-defined [bugprone-narrowing-conversions]
+  why: request serials and codes are small counters, sent as int32 by the HIDL interface
+clang-tidy: src/mtk_radio_ext.c: the value returned by this function should not be disregarded; neglecting it may lead to errors [cert-err33-c]
+  why: snprintf into buffers large enough for any guint32
+clang-tidy: src/mtk_radio_ext_1_0_types.h: circular header file dependency detected while including 'mtk_radio_ext_types.h', please check the include path [misc-header-include-cycle]
+  why: mtk_radio_ext_types.h and the per-version headers include each other under include guards; nothing depends on the order
+clang-tidy: src/mtk_radio_ext_2_0_types.h: circular header file dependency detected while including 'mtk_radio_ext_types.h', please check the include path [misc-header-include-cycle]
+  why: mtk_radio_ext_types.h and the per-version headers include each other under include guards; nothing depends on the order
+clang-tidy: src/mtk_radio_ext_3_0_types.h: circular header file dependency detected while including 'mtk_radio_ext_types.h', please check the include path [misc-header-include-cycle]
+  why: mtk_radio_ext_types.h and the per-version headers include each other under include guards; nothing depends on the order
+clang-tidy: src/mtk_radio_ext_aidl.c: The value '-1' provided to the cast expression is not in the valid range of values for 'ims_radio_ind' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: -1 is UBports' "not found" value for the indication id, checked before it is used as one
+clang-tidy: src/mtk_radio_ext_aidl.c: The value '-1' provided to the cast expression is not in the valid range of values for 'mtk_radio_voice_ind' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: -1 is UBports' "not found" value for the indication id, checked before it is used as one
+clang-tidy: src/mtk_radio_ext_hidl.c: 'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead [cert-err34-c]
+  why: the legacy setWifiIpAddress turns back into numbers the prefix length and DNS count we printed with %u ourselves
+clang-tidy: src/mtk_radio_ext_hidl.c: The value '-1' provided to the cast expression is not in the valid range of values for 'ims_radio_ind' [clang-analyzer-optin.core.EnumCastOutOfRange]
+  why: -1 is UBports' "not found" value for the indication id, checked before it is used as one
+clang-tidy: src/mtk_radio_ext_hidl.c: macro argument should be enclosed in parentheses [bugprone-macro-parentheses]
+  why: the macros expand to designated initializers ([ID] = code,), which can't take parentheses
+cppcheck: src/mtk_ims_sms.c: Memory leak: self.sms [memleak]
+  why: self is a GObject; the array is freed in mtk_ims_sms_finalize, which cppcheck does not follow
+cppcheck: src/nm_dbus.c: Memory leak: nm_proxy [memleak]
+  why: g_dbus_proxy_new_sync returned NULL when error is set, nothing to release
+flawfinder: src/binder_util.c: [1] (buffer) strlen
+  why: used on NUL terminated strings only
+flawfinder: src/dbus_ext.c: [1] (buffer) strlen
+  why: used on NUL terminated strings only
+flawfinder: src/mtk_ims.c: [2] (buffer) char
+  why: fixed buffers, written with bounded functions only (property_get with PROP_VALUE_MAX, snprintf, inet_ntop)
+flawfinder: src/mtk_ims_call.c: [1] (buffer) strlen
+  why: used on NUL terminated strings only
+flawfinder: src/mtk_ims_call.c: [2] (buffer) memcpy
+  why: length comes from strlen of the source and the destination is sized from it
+flawfinder: src/mtk_radio_ext.c: [2] (buffer) char
+  why: fixed buffers, written with bounded functions only (property_get with PROP_VALUE_MAX, snprintf, inet_ntop)
+flawfinder: src/mtk_radio_ext.c: [2] (integer) atoi
+  why: strings from the modem, checked to be NUL terminated first; a bad value only goes back to the modem as a call id it rejects
+flawfinder: src/mtk_radio_ext_aidl.c: [1] (buffer) strlen
+  why: used on NUL terminated strings only (string16s from the reader)
+flawfinder: src/mtk_radio_ext_hidl.c: [1] (buffer) strlen
+  why: used on NUL terminated strings only
+flawfinder: src/mtk_radio_ext_hidl.c: [2] (integer) atoi
+  why: the legacy setWifiIpAddress turns back into numbers the prefix length and DNS count we printed with %u ourselves
+flawfinder: src/mtk_util.c: [2] (buffer) char
+  why: fixed buffers, written with bounded functions only (property_get with PROP_VALUE_MAX, snprintf, inet_ntop)

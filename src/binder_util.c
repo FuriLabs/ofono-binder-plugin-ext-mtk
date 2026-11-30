@@ -229,7 +229,7 @@ binder_pref_from_raf(
         if (raf & RADIO_ACCESS_FAMILY_UMTS) {
             if (raf & RADIO_ACCESS_FAMILY_LTE) {
                 if (raf & RADIO_ACCESS_FAMILY_NR) {
-                    return RADIO_PREF_NET_NR_LTE_GSM_WCDMA;
+                    return (RADIO_PREF_NET_TYPE)RADIO_PREF_NET_NR_LTE_GSM_WCDMA;
                 }
                 return RADIO_PREF_NET_LTE_GSM_WCDMA;
             }
@@ -239,18 +239,18 @@ binder_pref_from_raf(
     } else if (raf & RADIO_ACCESS_FAMILY_UMTS) {
         if (raf & RADIO_ACCESS_FAMILY_LTE) {
             if (raf & RADIO_ACCESS_FAMILY_NR) {
-                return RADIO_PREF_NET_NR_LTE_WCDMA;
+                return (RADIO_PREF_NET_TYPE)RADIO_PREF_NET_NR_LTE_WCDMA;
             }
             return RADIO_PREF_NET_LTE_WCDMA;
         }
         return RADIO_PREF_NET_WCDMA;
     } else if (raf & RADIO_ACCESS_FAMILY_LTE) {
         if (raf & RADIO_ACCESS_FAMILY_NR) {
-            return RADIO_PREF_NET_NR_LTE;
+            return (RADIO_PREF_NET_TYPE)RADIO_PREF_NET_NR_LTE;
         }
         return RADIO_PREF_NET_LTE_ONLY;
     } else if (raf & RADIO_ACCESS_FAMILY_NR) {
-        return RADIO_PREF_NET_NR_ONLY;
+        return (RADIO_PREF_NET_TYPE)RADIO_PREF_NET_NR_ONLY;
     } else {
         return RADIO_PREF_NET_INVALID;
     }
@@ -266,7 +266,8 @@ binder_pref_mask(
     int lte_mask,
     int nr_mask)
 {
-    switch (pref) {
+    /* The NR values are an internal extension of RADIO_PREF_NET_TYPE */
+    switch ((int)pref) {
     case RADIO_PREF_NET_GSM_ONLY:
         return gsm_mask;
 
@@ -431,7 +432,8 @@ const char*
 binder_ofono_access_technology_string(
     enum ofono_access_technology act)
 {
-    switch (act) {
+    /* oFono versions differ in which technologies they define */
+    switch ((int)act) {
     case OFONO_ACCESS_TECHNOLOGY_NONE:
         return "none";
     case OFONO_ACCESS_TECHNOLOGY_GSM:
@@ -580,6 +582,9 @@ binder_radio_error_string(
     RADIO_ERROR_STR_(OEM_ERROR_23);
     RADIO_ERROR_STR_(OEM_ERROR_24);
     RADIO_ERROR_STR_(OEM_ERROR_25);
+    default:
+        /* Errors from 67 on aren't named in older libgbinder-radio headers */
+        break;
     }
 
     return binder_pool_string(g_strdup_printf("%d", error));
