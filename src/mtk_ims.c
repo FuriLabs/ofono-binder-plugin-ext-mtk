@@ -44,6 +44,7 @@
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
 
+#include "cm_dbus.h"
 #include "nm_dbus.h"
 
 #include <binder_ext_ims_impl.h>
@@ -62,6 +63,7 @@ typedef struct mtk_ims {
     MtkRadioExt* radio_ext;
     BINDER_EXT_IMS_STATE ims_state;
     NMInfo nm_info;
+    CmWatch* cm_watch;
     gulong reg_status_id;
     gulong reg_info_id;
     char ifname[PROP_VALUE_MAX];
@@ -269,11 +271,17 @@ mtk_ims_set_registration(
 
     /* Each registration replaces the previous watch, if there was one */
     nm_info_free(&self->nm_info);
+    cm_watch_free(self->cm_watch);
+    self->cm_watch = NULL;
     if (have_wifi_interface && enabled) {
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
         } else {
-            DBG("NM initialization failed for interface %s", self->ifname);
+            /* Without NetworkManager, the address comes from ConnMan */
+            DBG("NM initialization failed for interface %s, watching ConnMan",
+                self->ifname);
+            self->cm_watch = cm_watch_new(self->ifname,
+                mtk_ims_nm_callback_wrapper, self);
         }
     }
 
@@ -376,6 +384,7 @@ mtk_ims_finalize(
     MtkIms* self = THIS(object);
 
     nm_info_free(&self->nm_info);
+    cm_watch_free(self->cm_watch);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
     mtk_radio_ext_unref(self->radio_ext);
