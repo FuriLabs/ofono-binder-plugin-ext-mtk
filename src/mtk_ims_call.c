@@ -47,8 +47,28 @@ typedef struct mtk_ims_call {
     GPtrArray* calls;
     GHashTable* requests; /* id => MtkImsCallResultRequest */
     gulong call_info_id;
+    gulong econf_id;
+    gulong conf_info_id;
     guint last_id;
+    guint conf_id; /* the conference host, hidden as MPTY */
+    guint32 joining; /* ids +ECONF added, the RIL drops them next */
+    guint32 joined; /* ids kept as the conference's parties */
+    guint32 leaving; /* ids the RIL dropped mid-merge, +ECONF may follow */
+    guint leave_timer;
+    gint64 merge_until; /* a merge was asked for, it settles by then */
 } MtkImsCall;
+
+/* Call ids are small, a mask is enough */
+#define CALL_BIT(id) ((id) < 32 ? (1u << (id)) : 0)
+
+/* MediaTek's call modes of a voice or video conference host */
+#define CALL_MODE_IS_CONF_HOST(mode) ((mode) == 22 || (mode) == 23)
+
+/* How long after a merge request a dropped call may still join */
+#define MERGE_WINDOW_US ((gint64)10 * G_USEC_PER_SEC)
+
+/* How long a call dropped mid-merge waits for its +ECONF */
+#define JOIN_WAIT_MS 1000
 
 static
 void
@@ -234,6 +254,234 @@ mtk_ims_call_info_new(
 }
 
 static
+BinderExtCallInfo*
+mtk_ims_call_find(
+    MtkImsCall* self,
+    guint call_id)
+{
+    for (guint i = 0; i < self->calls->len; i++) {
+        BinderExtCallInfo* info =
+            (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
+        if (info->call_id == call_id) {
+            return info;
+        }
+    }
+    return NULL;
+}
+
+/* Reports the call as gone and frees it */
+static
+void
+mtk_ims_call_drop(
+    MtkImsCall* self,
+    BinderExtCallInfo* call)
+{
+    g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_DISCONNECTED], 0,
+        call->call_id, BINDER_EXT_CALL_DISCONNECT_UNKNOWN);
+    g_ptr_array_remove(self->calls, call);
+}
+
+/* The calls the RIL dropped didn't join after all, report them gone */
+static
+void
+mtk_ims_call_flush_leaving(
+    MtkImsCall* self)
+{
+    gboolean dropped = FALSE;
+
+    if (self->leave_timer) {
+        g_source_remove(self->leave_timer);
+        self->leave_timer = 0;
+    }
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+
+        if (self->leaving & CALL_BIT(call->call_id)) {
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    self->leaving = 0;
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+    }
+}
+
+static
+gboolean
+mtk_ims_call_leave_timeout(
+    gpointer user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+
+    self->leave_timer = 0;
+    mtk_ims_call_flush_leaving(self);
+    return G_SOURCE_REMOVE;
+}
+
+/* The conference's parties follow its host, and end with it */
+static
+void
+mtk_ims_call_update_joined(
+    MtkImsCall* self,
+    BINDER_EXT_CALL_STATE state)
+{
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+
+        if (self->joined & CALL_BIT(call->call_id)) {
+            if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
+                mtk_ims_call_drop(self, call);
+            } else {
+                call->state = state;
+            }
+        }
+    }
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
+        self->conf_id = 0;
+        self->joining = self->joined = 0;
+    }
+}
+
+static
+void
+mtk_ims_call_handle_econf(
+    MtkRadioExt* radio,
+    guint conf_id,
+    guint call_id,
+    gboolean added,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+    const guint32 bit = CALL_BIT(call_id);
+
+    if (added) {
+        self->conf_id = conf_id;
+        if (self->leaving & bit) {
+            /* The RIL dropped it first, it was joining all along */
+            BinderExtCallInfo* call = mtk_ims_call_find(self, call_id);
+            const BinderExtCallInfo* host = mtk_ims_call_find(self, conf_id);
+
+            self->leaving &= ~bit;
+            self->joined |= bit;
+            if (call) {
+                call->state = host ? host->state :
+                    BINDER_EXT_CALL_STATE_ACTIVE;
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+            }
+        } else {
+            self->joining |= bit;
+        }
+    } else {
+        self->joining &= ~bit;
+        if (self->joined & bit) {
+            BinderExtCallInfo* call = mtk_ims_call_find(self, call_id);
+
+            self->joined &= ~bit;
+            if (call) {
+                mtk_ims_call_drop(self, call);
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+            }
+        }
+    }
+}
+
+/* Is the call one of the listed parties? */
+static
+gboolean
+mtk_ims_call_conf_listed(
+    const BinderExtCallInfo* call,
+    const char* const* parties)
+{
+    for (const char* const* p = parties; p && *p; p++) {
+        if (mtk_util_conf_party_is(*p, call->number)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/*
+ * A party that hangs up gets no +ECONF, the conference server only says
+ * who is still in it. Drop the parties it says have left, and those it
+ * no longer lists, but only when every party listed is one of ours: a
+ * list we can't place says nothing about who's missing. An MT6877's
+ * lists name the host itself too, they have to say who left.
+ */
+static
+void
+mtk_ims_call_handle_conf_info(
+    MtkRadioExt* radio,
+    const char* const* parties,
+    const char* const* gone,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+    guint32 present = 0;
+    gboolean dropped = FALSE;
+
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+        const guint32 bit = CALL_BIT(call->call_id);
+
+        if ((self->joined & bit) && mtk_ims_call_conf_listed(call, gone) &&
+            !mtk_ims_call_conf_listed(call, parties)) {
+            DBG("conference party %u hung up", call->call_id);
+            self->joined &= ~bit;
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+        dropped = FALSE;
+    }
+
+    if (!self->joined || !parties || !parties[0]) {
+        /* Nobody listed: the host's own end clears the parties */
+        return;
+    }
+    for (const char* const* p = parties; *p; p++) {
+        guint32 found = 0;
+
+        for (guint i = 0; i < self->calls->len && !found; i++) {
+            const BinderExtCallInfo* call = g_ptr_array_index(self->calls, i);
+            const guint32 bit = CALL_BIT(call->call_id);
+
+            if ((self->joined & bit) &&
+                mtk_util_conf_party_is(*p, call->number)) {
+                found = bit;
+            }
+        }
+        if (!found) {
+            DBG("conference party %s isn't one of ours", *p);
+            return;
+        }
+        present |= found;
+    }
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+        const guint32 bit = CALL_BIT(call->call_id);
+
+        if ((self->joined & bit) && !(present & bit) &&
+            mtk_util_conf_number_known(call->number)) {
+            DBG("conference party %u left", call->call_id);
+            self->joined &= ~bit;
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+    }
+}
+
+static
 void
 mtk_ims_call_handle_call_info(
     MtkRadioExt* radio,
@@ -244,7 +492,8 @@ mtk_ims_call_handle_call_info(
     void* user_data)
 {
     MtkImsCall* self = THIS(user_data);
-    BinderExtCallInfo* call = NULL;
+    const guint32 bit = CALL_BIT(call_id);
+    BinderExtCallInfo* call;
     BINDER_EXT_CALL_STATE state = mtk_ims_call_msg_type_to_state(msg_type);
 
     if (state == BINDER_EXT_CALL_STATE_INVALID) {
@@ -252,13 +501,13 @@ mtk_ims_call_handle_call_info(
         return;
     }
 
-    for (guint i = 0; i < self->calls->len; i++) {
-        BinderExtCallInfo* info =
-            (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
-        if (info->call_id == call_id) {
-            call = info;
-            break;
-        }
+    call = mtk_ims_call_find(self, call_id);
+    if (call && ((self->joined | self->leaving) & bit)) {
+        /* The RIL gave the id of a party to a new call */
+        self->joined &= ~bit;
+        self->leaving &= ~bit;
+        mtk_ims_call_drop(self, call);
+        call = NULL;
     }
     if (!call) {
         if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
@@ -270,7 +519,49 @@ mtk_ims_call_handle_call_info(
             msg_type == CALL_INFO_MSG_TYPE_SETUP, number);
         g_ptr_array_add(self->calls, call);
     }
+    if (CALL_MODE_IS_CONF_HOST(call_mode)) {
+        /* The plugin doesn't show it, its parties stand for it */
+        call->flags |= BINDER_EXT_CALL_FLAG_MPTY;
+    }
+
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED &&
+        (self->joining & bit)) {
+        /* It joined the conference, keep it as a party */
+        const BinderExtCallInfo* host = mtk_ims_call_find(self,
+            self->conf_id);
+
+        self->joining &= ~bit;
+        self->joined |= bit;
+        call->state = host ? host->state : BINDER_EXT_CALL_STATE_ACTIVE;
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+        return;
+    }
+
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED && bit &&
+        !(call->flags & BINDER_EXT_CALL_FLAG_MPTY) &&
+        g_get_monotonic_time() < self->merge_until) {
+        /*
+         * Mid-merge some RILs (the MT6877's) drop a call before +ECONF
+         * says it joined. Hold its end back a moment.
+         */
+        self->leaving |= bit;
+        if (!self->leave_timer) {
+            self->leave_timer = g_timeout_add(JOIN_WAIT_MS,
+                mtk_ims_call_leave_timeout, self);
+        }
+        return;
+    }
+
     call->state = state;
+    if (call_id == self->conf_id) {
+        mtk_ims_call_update_joined(self, state);
+    }
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED &&
+        (call->flags & BINDER_EXT_CALL_FLAG_MPTY)) {
+        /* A host that ends before any +ECONF takes the waiting calls */
+        mtk_ims_call_flush_leaving(self);
+    }
 
     if (msg_type == CALL_INFO_MSG_TYPE_DISCONNECTED) {
         g_signal_emit(THIS(user_data),
@@ -498,6 +789,11 @@ mtk_ims_call_hangup(
 {
     MtkImsCall* self = THIS(ext);
 
+    if (self->conf_id && (self->joined & CALL_BIT(call_id))) {
+        /* A party has no call of its own, end the conference */
+        call_id = self->conf_id;
+    }
+
     if (self->aidl) {
         MtkImsCallResultRequest* result_req;
         GBinderWriter writer;
@@ -512,9 +808,11 @@ mtk_ims_call_hangup(
 
     /*
      * No per-call IMS hangup, and hanging up all is only right for a
-     * single call. Zero makes the caller hang up this call by id.
+     * single call or the conference. Zero makes the caller hang up this
+     * call by id.
      */
-    if (self->calls->len == 1) {
+    if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
+        1 + (guint)__builtin_popcount(self->joined))) {
         mtk_radio_ext_hangup_all(self->radio_ext, NULL, NULL, NULL);
     }
     return 0;
@@ -529,6 +827,8 @@ mtk_ims_call_conference(
     GDestroyNotify destroy,
     void* user_data)
 {
+    /* Over HIDL the plugin sends it, the RIL still drops calls on it */
+    THIS(ext)->merge_until = g_get_monotonic_time() + MERGE_WINDOW_US;
     if (THIS(ext)->aidl) {
         /* void conference(in int serial); */
         return mtk_ims_call_simple(ext, RADIO_VOICE_REQ_CONFERENCE,
@@ -664,6 +964,10 @@ mtk_ims_call_new(
 
         self->call_info_id = mtk_radio_ext_add_call_info_handler(radio_ext,
                 mtk_ims_call_handle_call_info, self);
+        self->econf_id = mtk_radio_ext_add_econf_handler(radio_ext,
+                mtk_ims_call_handle_econf, self);
+        self->conf_info_id = mtk_radio_ext_add_conf_info_handler(radio_ext,
+                mtk_ims_call_handle_conf_info, self);
 
         return BINDER_EXT_CALL(self);
     }
@@ -681,7 +985,12 @@ mtk_ims_call_finalize(
 {
     MtkImsCall* self = THIS(object);
 
+    if (self->leave_timer) {
+        g_source_remove(self->leave_timer);
+    }
     mtk_radio_ext_remove_handler(self->radio_ext, self->call_info_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->econf_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->conf_info_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);

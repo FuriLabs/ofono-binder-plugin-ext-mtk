@@ -138,6 +138,15 @@ typedef struct incoming_call_notification {
     GBinderHidlString toNumber RADIO_ALIGNED(8);
 } IncomingCallNotification;
 
+/* A party of an IMS conference (imsConferenceInfoIndication) */
+typedef struct ims_conf_participant {
+    GBinderHidlString user_addr RADIO_ALIGNED(8);
+    GBinderHidlString end_point RADIO_ALIGNED(8);
+    GBinderHidlString entity RADIO_ALIGNED(8);
+    GBinderHidlString display_text RADIO_ALIGNED(8);
+    GBinderHidlString status RADIO_ALIGNED(8);
+} ImsConfParticipant;
+
 typedef struct ims_reg_status_info {
     guint32 report_type RADIO_ALIGNED(4); /* ImsRegStatusReportType */
     guint32 account_id RADIO_ALIGNED(4);

@@ -345,6 +345,107 @@ mtk_util_wfc_preference(
     return WFC_PREFERENCE_NONE;
 }
 
+gboolean
+mtk_util_parse_econf(
+    const char* conf_call_id,
+    const char* op,
+    const char* result,
+    const char* joined_call_id,
+    guint* conf_id,
+    guint* call_id,
+    gboolean* added)
+{
+    guint64 conf, call;
+
+    /* op 0 adds, 1 removes; result 0 is success */
+    if (g_strcmp0(result, "0") || (g_strcmp0(op, "0") && g_strcmp0(op, "1")) ||
+        !conf_call_id || !joined_call_id ||
+        !g_ascii_string_to_unsigned(conf_call_id, 10, 1, G_MAXUINT, &conf,
+            NULL) ||
+        !g_ascii_string_to_unsigned(joined_call_id, 10, 1, G_MAXUINT, &call,
+            NULL)) {
+        return FALSE;
+    }
+    *conf_id = (guint)conf;
+    *call_id = (guint)call;
+    *added = !strcmp(op, "0");
+    return TRUE;
+}
+
+gboolean
+mtk_util_conf_party_gone(
+    const char* status)
+{
+    return status && (!g_ascii_strcasecmp(status, "disconnected") ||
+        !g_ascii_strcasecmp(status, "connect-fail"));
+}
+
+/* The digits of a number or of a sip:/tel: URI's user part, 0 if none */
+#define CONF_DIGITS_MAX 32
+static
+gsize
+mtk_util_conf_digits(
+    const char* s,
+    char* out)
+{
+    static const char* schemes[] = { "sip:", "sips:", "tel:" };
+    gsize n = 0;
+
+    for (guint i = 0; i < G_N_ELEMENTS(schemes); i++) {
+        const gsize len = strlen(schemes[i]);
+
+        if (!g_ascii_strncasecmp(s, schemes[i], len)) {
+            s += len;
+            break;
+        }
+    }
+    for (; *s && *s != '@' && *s != ';'; s++) {
+        if (g_ascii_isdigit(*s)) {
+            if (n == CONF_DIGITS_MAX) {
+                return 0;
+            }
+            out[n++] = *s;
+        } else if (!strchr("+-.() ", *s)) {
+            /* A name, not a number */
+            return 0;
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
+gboolean
+mtk_util_conf_party_is(
+    const char* user_addr,
+    const char* number)
+{
+    char a[CONF_DIGITS_MAX + 1], b[CONF_DIGITS_MAX + 1];
+    gsize alen, blen;
+
+    if (!user_addr || !number) {
+        return FALSE;
+    }
+    alen = mtk_util_conf_digits(user_addr, a);
+    blen = mtk_util_conf_digits(number, b);
+    if (!alen || !blen) {
+        return FALSE;
+    }
+    if (alen == blen) {
+        return !strcmp(a, b);
+    }
+    /* 0612345678 and +31612345678 */
+    return alen >= 9 && blen >= 9 && !strcmp(a + alen - 9, b + blen - 9);
+}
+
+gboolean
+mtk_util_conf_number_known(
+    const char* number)
+{
+    char digits[CONF_DIGITS_MAX + 1];
+
+    return number && mtk_util_conf_digits(number, digits) > 0;
+}
+
 guint32
 mtk_util_wifi_enable_cause(
     gboolean wifi_on,
