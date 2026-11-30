@@ -111,6 +111,12 @@ mtk_radio_ext_emit_call_info(
     const char* number) G_GNUC_INTERNAL;
 
 void
+mtk_radio_ext_emit_sms_status_report(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len) G_GNUC_INTERNAL;
+
+void
 mtk_radio_ext_emit_ims_reg_status(
     MtkRadioExt* self,
     guint report_type) G_GNUC_INTERNAL;

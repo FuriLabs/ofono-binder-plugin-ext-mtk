@@ -52,6 +52,7 @@ typedef enum mtk_radio_req_3_0 {
     MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_IMS = 3, /* setResponseFunctionsIms */
     MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI = 130, /* setResponseFunctionsForAtci */
     MTK_RADIO_REQ_3_0_SEND_ATCI_REQUEST = 131, /* sendAtciRequest */
+    MTK_RADIO_REQ_3_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX = 98, /* acknowledgeLastIncomingGsmSmsEx */
 
 #define MTK_RADIO_REQ_(req, resp, name, NAME) MTK_RADIO_REQ_3_0_##NAME = req,
     MTK_RADIO_EXT_IMS_CALL_3_0(MTK_RADIO_REQ_)
