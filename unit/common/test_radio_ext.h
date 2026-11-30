@@ -64,6 +64,7 @@ typedef struct test_radio_state {
     guint last_id;
     const char* last_smsc;
     gsize last_pdu_len;
+    MTK_IMS_BEARER bearer;
 } TestRadioState;
 
 extern TestRadioState test_radio;
@@ -84,6 +85,8 @@ void test_radio_conf_info_gone(const char* const* parties,
     const char* const* gone);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
 void test_radio_ims_registration_info(int register_state, int capability);
+/* Sets the bearer and tells the bearer handlers */
+void test_radio_ims_bearer(MTK_IMS_BEARER bearer);
 void test_radio_sms_status_report(const void* pdu, guint len);
 void test_radio_new_sms(const void* pdu, guint len);
 void test_radio_location_request(const char* account, const char* flag);

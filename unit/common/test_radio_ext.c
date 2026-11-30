@@ -32,6 +32,7 @@ static struct test_radio_handler {
     MtkRadioExtConfInfoFunc conf_info;
     MtkRadioExtImsRegStatusFunc reg_status;
     MtkRadioExtImsRegistrationInfoFunc reg_info;
+    MtkRadioExtImsBearerFunc bearer;
     MtkRadioExtSmsReportFunc sms_report;
     MtkRadioExtSmsIncomingFunc new_sms;
     MtkRadioExtLocationRequestFunc location;
@@ -182,6 +183,20 @@ test_radio_ims_registration_info(
         if (handlers[i].reg_info) {
             handlers[i].reg_info(RADIO, register_state, capability,
                 handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_ims_bearer(
+    MTK_IMS_BEARER bearer)
+{
+    guint i;
+
+    test_radio.bearer = bearer;
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].bearer) {
+            handlers[i].bearer(RADIO, handlers[i].user_data);
         }
     }
 }
@@ -417,6 +432,25 @@ mtk_radio_ext_add_ims_registration_info_handler(
     struct test_radio_handler* h = test_radio_new_handler(user_data);
 
     h->reg_info = handler;
+    return h->id;
+}
+
+MTK_IMS_BEARER
+mtk_radio_ext_get_ims_bearer(
+    MtkRadioExt* self)
+{
+    return test_radio.bearer;
+}
+
+gulong
+mtk_radio_ext_add_ims_bearer_handler(
+    MtkRadioExt* self,
+    MtkRadioExtImsBearerFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->bearer = handler;
     return h->id;
 }
 

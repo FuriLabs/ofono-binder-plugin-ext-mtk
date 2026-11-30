@@ -16,6 +16,7 @@
 #include "mtk_util.h"
 
 #include <binder_ext_ims.h>
+#include <binder_ext_ims_impl.h>
 
 #include <ofono/modem.h>
 #include <ofono/netreg.h>
@@ -542,6 +543,58 @@ test_state(void)
     teardown(ext);
 }
 
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+static
+BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY
+test_get_technology(
+    BinderExtIms* ext)
+{
+    /* Through the vtable: the library under test may be the old one */
+    return G_TYPE_INSTANCE_GET_INTERFACE(ext, BINDER_EXT_TYPE_IMS,
+        BinderExtImsInterface)->get_registration_technology(ext);
+}
+#endif
+
+/* A change of bearer is a change of state */
+static
+void
+test_bearer(void)
+{
+    BinderExtIms* ext = setup("");
+
+    binder_ext_ims_add_state_handler(ext, on_state, NULL);
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    g_assert_cmpint(test_get_technology(ext), == ,
+        BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_UNKNOWN);
+#endif
+
+    test_radio_ims_bearer(MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(state_changes, == ,1);
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    g_assert_cmpint(test_get_technology(ext), == ,
+        BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_CELLULAR);
+#endif
+
+    test_radio_ims_bearer(MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(state_changes, == ,2);
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    g_assert_cmpint(test_get_technology(ext), == ,
+        BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_IWLAN);
+#endif
+
+    test_radio_ims_bearer(MTK_IMS_BEARER_UNKNOWN);
+    g_assert_cmpint(state_changes, == ,3);
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    g_assert_cmpint(test_get_technology(ext), == ,
+        BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_UNKNOWN);
+#endif
+
+    /* The registration state is left as it was */
+    g_assert_cmpint(binder_ext_ims_get_state(ext), == ,
+        BINDER_EXT_IMS_STATE_NOT_REGISTERED);
+    teardown(ext);
+}
+
 /* An IMS registration made before we started is found out about */
 static
 void
@@ -819,6 +872,7 @@ main(
     g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
+    g_test_add_func("/ims/bearer", test_bearer);
     g_test_add_func("/ims/registered_before_start",
         test_registered_before_start);
     g_test_add_func("/ims/wfc_preference", test_wfc_preference);
