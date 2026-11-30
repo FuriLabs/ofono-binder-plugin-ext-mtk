@@ -707,6 +707,7 @@ mtk_radio_ext_aidl_handle_ims_reg_info_ind(
             " reg state: %d, reg type: %d, ext info: %d, dereg cause: %d,"
             " ims retry: %d, rat: %d, sip uri type: %d",
             self->slot, vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6]);
+        mtk_radio_ext_handle_eireg(self, vals, count);
         g_free(vals);
     } else {
         DBG("%s: failed to parse imsRegInfoInd AIDL data", self->slot);
@@ -857,6 +858,7 @@ mtk_radio_ext_aidl_handle_call_rat_indication(
     DBG("%s: Call RAT (callRatIndication): domain: %d (%s), rat: %d (%s)", self->slot,
         domain, domain == 0 ? "CS" : (domain == 1 ? "IMS" : "Unknown"),
         rat, rat == 1 ? "LTE" : (rat == 2 ? "Wifi" : "Unknown"));
+    mtk_radio_ext_handle_call_rat(self, domain, rat);
     return TRUE;
 }
 

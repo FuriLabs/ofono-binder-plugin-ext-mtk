@@ -20,6 +20,8 @@
 
 #include <radio_types.h>
 
+#include "mtk_util.h"
+
 typedef struct mtk_radio_ext MtkRadioExt;
 typedef enum call_info_msg_type CallInfoMsgType;
 
@@ -43,6 +45,10 @@ typedef void (*MtkRadioExtSmsResultFunc)(
 typedef void (*MtkRadioExtImsRegStatusFunc)(
     MtkRadioExt* radio,
     guint status,
+    void* user_data);
+
+typedef void (*MtkRadioExtImsBearerFunc)(
+    MtkRadioExt* radio,
     void* user_data);
 
 typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
@@ -292,6 +298,17 @@ gulong
 mtk_radio_ext_add_ims_registration_info_handler(
     MtkRadioExt* self,
     MtkRadioExtImsRegistrationInfoFunc handler,
+    void* user_data);
+
+/* Which access network IMS is registered over: see mtk_util_ims_bearer() */
+MTK_IMS_BEARER
+mtk_radio_ext_get_ims_bearer(
+    MtkRadioExt* self);
+
+gulong
+mtk_radio_ext_add_ims_bearer_handler(
+    MtkRadioExt* self,
+    MtkRadioExtImsBearerFunc handler,
     void* user_data);
 
 gulong
