@@ -23,6 +23,8 @@
 #define NM_DBUS_PATH "/org/freedesktop/NetworkManager"
 #define NM_DBUS_INTERFACE "org.freedesktop.NetworkManager"
 #define NM_DEVICE_INTERFACE "org.freedesktop.NetworkManager.Device"
+#define NM_WIRELESS_INTERFACE NM_DEVICE_INTERFACE ".Wireless"
+#define NM_AP_INTERFACE "org.freedesktop.NetworkManager.AccessPoint"
 #define NM_IP4CONFIG_INTERFACE "org.freedesktop.NetworkManager.IP4Config"
 
 /* Someone else may hold the proxy, it must not call us after this */
@@ -49,7 +51,12 @@ nm_info_free(
     g_free(nm_info->ipv4_addr);
     g_free(nm_info->ipv4_gateway);
     g_free(nm_info->dns_servers);
+    g_free(nm_info->ssid);
+    g_free(nm_info->bssid);
+    g_free(nm_info->mac);
     nm_info_release_proxy(&nm_info->iface_proxy, nm_info);
+    nm_info_release_proxy(&nm_info->wireless_proxy, nm_info);
+    nm_info_release_proxy(&nm_info->ap_proxy, nm_info);
     nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
     if (nm_info->connection) {
         g_object_unref(nm_info->connection);
@@ -177,6 +184,244 @@ setup_ip4config_proxy(
 }
 
 static
+char*
+nm_info_string(
+    GDBusProxy* proxy,
+    const char* name)
+{
+    GVariant* value = proxy ? g_dbus_proxy_get_cached_property(proxy, name) :
+        NULL;
+    char* str = NULL;
+
+    if (value) {
+        if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING)) {
+            str = g_variant_dup_string(value, NULL);
+        }
+        g_variant_unref(value);
+    }
+    return str;
+}
+
+static
+guint
+nm_info_uint(
+    GDBusProxy* proxy,
+    const char* name)
+{
+    GVariant* value = proxy ? g_dbus_proxy_get_cached_property(proxy, name) :
+        NULL;
+    guint n = 0;
+
+    if (value) {
+        if (g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32)) {
+            n = g_variant_get_uint32(value);
+        } else if (g_variant_is_of_type(value, G_VARIANT_TYPE_BYTE)) {
+            n = g_variant_get_byte(value);
+        }
+        g_variant_unref(value);
+    }
+    return n;
+}
+
+/* The SSID is bytes, "" for a hidden network */
+static
+char*
+nm_info_ssid(
+    GDBusProxy* proxy)
+{
+    GVariant* value = g_dbus_proxy_get_cached_property(proxy, "Ssid");
+    char* ssid = NULL;
+
+    if (value) {
+        if (g_variant_is_of_type(value, G_VARIANT_TYPE_BYTESTRING)) {
+            gsize len = 0;
+            const char* bytes = g_variant_get_fixed_array(value, &len, 1);
+
+            ssid = g_utf8_make_valid(bytes ? bytes : "", (gssize)len);
+        }
+        g_variant_unref(value);
+    }
+    return ssid ? ssid : g_strdup("");
+}
+
+/*
+ * NetworkManager's Strength is a quality in percent, which it makes from
+ * the dBm as 0 at -100 and below, 100 at -40 and above, linear between
+ * (nm_wifi_utils_level_to_quality). CmWifi has ConnMan's scale, the RSSI
+ * plus 120, so turn it back into dBm first: dBm = quality * 0.6 - 100.
+ */
+static
+guint
+nm_info_strength(
+    guint quality)
+{
+    return 20 + (MIN(quality, 100) * 3 + 2) / 5;
+}
+
+static
+void
+nm_info_update_wifi(
+    NMInfo* nm_info)
+{
+    const gboolean have_ap = nm_info->ap_proxy != NULL;
+    char* ssid = have_ap ? nm_info_ssid(nm_info->ap_proxy) : NULL;
+    char* bssid = have_ap ? nm_info_string(nm_info->ap_proxy, "HwAddress") :
+        NULL;
+    char* mac = have_ap ? nm_info_string(nm_info->iface_proxy, "HwAddress") :
+        NULL;
+    const guint mtu = have_ap ? nm_info_uint(nm_info->iface_proxy, "Mtu") : 0;
+    const guint strength = have_ap ?
+        nm_info_strength(nm_info_uint(nm_info->ap_proxy, "Strength")) : 0;
+
+    /* ConnMan's BSSID, which the modem took, is lower case */
+    if (bssid) {
+        char* lower = g_ascii_strdown(bssid, -1);
+
+        g_free(bssid);
+        bssid = lower;
+    }
+
+    if (have_ap != nm_info->have_ap || g_strcmp0(ssid, nm_info->ssid) ||
+        g_strcmp0(bssid, nm_info->bssid) || mtu != nm_info->mtu ||
+        g_strcmp0(mac, nm_info->mac) || strength != nm_info->strength) {
+        g_free(nm_info->ssid);
+        g_free(nm_info->bssid);
+        g_free(nm_info->mac);
+        nm_info->have_ap = have_ap;
+        nm_info->ssid = ssid;
+        nm_info->bssid = bssid;
+        nm_info->mtu = mtu;
+        nm_info->mac = mac;
+        nm_info->strength = strength;
+        if (!nm_info->wifi_callback) {
+            return;
+        } else if (have_ap) {
+            CmWifi wifi;
+
+            wifi.ssid = ssid;
+            wifi.bssid = bssid ? bssid : "";
+            wifi.mtu = mtu;
+            wifi.mac = mac ? mac : "";
+            wifi.strength = strength;
+            nm_info->wifi_callback(&wifi, nm_info->user_data);
+        } else {
+            nm_info->wifi_callback(NULL, nm_info->user_data);
+        }
+    } else {
+        g_free(ssid);
+        g_free(bssid);
+        g_free(mac);
+    }
+}
+
+static
+gboolean
+nm_info_changed(
+    GVariant* changed_properties,
+    const char* const* names)
+{
+    guint i;
+
+    for (i = 0; names[i]; i++) {
+        GVariant* value = g_variant_lookup_value(changed_properties,
+            names[i], NULL);
+
+        if (value) {
+            g_variant_unref(value);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static
+void
+on_ap_properties_changed(
+    GDBusProxy* proxy,
+    GVariant* changed_properties,
+    GStrv invalidated_properties,
+    gpointer user_data)
+{
+    static const char* const names[] = {
+        "Ssid", "HwAddress", "Strength", NULL
+    };
+
+    if (nm_info_changed(changed_properties, names)) {
+        nm_info_update_wifi((NMInfo*)user_data);
+    }
+}
+
+static
+void
+setup_ap_proxy(
+    NMInfo* nm_info,
+    const gchar* ap_path)
+{
+    nm_info_release_proxy(&nm_info->ap_proxy, nm_info);
+
+    /* "/" means that the device isn't associated */
+    if (ap_path && g_strcmp0(ap_path, "/")) {
+        nm_info->ap_proxy = g_dbus_proxy_new_sync(nm_info->connection,
+            G_DBUS_PROXY_FLAGS_NONE, NULL, NM_DBUS_SERVICE, ap_path,
+            NM_AP_INTERFACE, NULL, NULL);
+        if (nm_info->ap_proxy) {
+            g_signal_connect(nm_info->ap_proxy, "g-properties-changed",
+                G_CALLBACK(on_ap_properties_changed), nm_info);
+        }
+    }
+    nm_info_update_wifi(nm_info);
+}
+
+static
+void
+setup_active_ap(
+    NMInfo* nm_info)
+{
+    GVariant* ap = g_dbus_proxy_get_cached_property(nm_info->wireless_proxy,
+        "ActiveAccessPoint");
+
+    if (ap && g_variant_is_of_type(ap, G_VARIANT_TYPE_OBJECT_PATH)) {
+        setup_ap_proxy(nm_info, g_variant_get_string(ap, NULL));
+    } else {
+        setup_ap_proxy(nm_info, NULL);
+    }
+    if (ap) {
+        g_variant_unref(ap);
+    }
+}
+
+static
+void
+on_wireless_properties_changed(
+    GDBusProxy* proxy,
+    GVariant* changed_properties,
+    GStrv invalidated_properties,
+    gpointer user_data)
+{
+    static const char* const names[] = { "ActiveAccessPoint", NULL };
+
+    if (nm_info_changed(changed_properties, names)) {
+        setup_active_ap((NMInfo*)user_data);
+    }
+}
+
+static
+void
+setup_wireless_proxy(
+    NMInfo* nm_info,
+    const gchar* device_path)
+{
+    nm_info->wireless_proxy = g_dbus_proxy_new_sync(nm_info->connection,
+        G_DBUS_PROXY_FLAGS_NONE, NULL, NM_DBUS_SERVICE, device_path,
+        NM_WIRELESS_INTERFACE, NULL, NULL);
+    if (nm_info->wireless_proxy) {
+        g_signal_connect(nm_info->wireless_proxy, "g-properties-changed",
+            G_CALLBACK(on_wireless_properties_changed), nm_info);
+        setup_active_ap(nm_info);
+    }
+}
+
+static
 void
 on_interface_properties_changed(
     GDBusProxy* proxy,
@@ -184,11 +429,15 @@ on_interface_properties_changed(
     GStrv invalidated_properties,
     gpointer user_data)
 {
+    static const char* const names[] = { "HwAddress", "Mtu", NULL };
     NMInfo* nm_info = (NMInfo*)user_data;
     GVariantIter iter;
     const gchar* key;
     GVariant* value;
 
+    if (nm_info_changed(changed_properties, names)) {
+        nm_info_update_wifi(nm_info);
+    }
     g_variant_iter_init(&iter, changed_properties);
     while (g_variant_iter_loop(&iter, "{&sv}", &key, &value)) {
         if (g_strcmp0(key, "Ip4Config") == 0) {
@@ -265,6 +514,10 @@ find_iface(
                 g_signal_connect(nm_info->iface_proxy, "g-properties-changed",
                                  G_CALLBACK(on_interface_properties_changed), nm_info);
 
+                /* The modem wants the access point before the address */
+                if (nm_info->wifi_callback) {
+                    setup_wireless_proxy(nm_info, object_path);
+                }
                 GVariant* ip4config = g_dbus_proxy_get_cached_property(nm_info->iface_proxy, "Ip4Config");
                 if (ip4config) {
                     const gchar* ip4config_path = g_variant_get_string(ip4config, NULL);
@@ -297,6 +550,7 @@ nm_initialize(
     NMInfo* nm_info,
     const char* iface_name,
     void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data),
+    CmWifiFunc wifi_callback,
     void* user_data)
 {
     GError* error = NULL;
@@ -309,6 +563,7 @@ nm_initialize(
     }
 
     nm_info->callback = callback;
+    nm_info->wifi_callback = wifi_callback;
     nm_info->user_data = user_data;
 
     return find_iface(nm_info, iface_name);

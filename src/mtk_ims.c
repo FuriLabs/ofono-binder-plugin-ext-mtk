@@ -66,7 +66,7 @@
     "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
 #endif
 
-/* ConnMan's strength is the RSSI plus 120, capped at 100 */
+/* ConnMan's and NetworkManager's strength: the RSSI plus 120, capped */
 #define MTK_IMS_RSSI(strength) ((gint32)(strength) - 120)
 
 #define MTK_IMS_MAX_THRESHOLDS (8)
@@ -454,7 +454,8 @@ mtk_ims_set_registration(
     /* A new watch tells it all again */
     mtk_ims_forget_wifi(self);
     if (have_wifi_interface && enabled) {
-        if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
+        if (nm_initialize(&self->nm_info, self->ifname,
+            mtk_ims_nm_callback_wrapper, mtk_ims_wifi_changed, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
         } else {
             /* Without NetworkManager, the address comes from ConnMan */
