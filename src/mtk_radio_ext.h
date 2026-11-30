@@ -28,6 +28,12 @@ typedef void (*MtkRadioExtResultFunc)(
     int result,
     void* user_data);
 
+/*
+ * The result is a RADIO_ERROR, or MTK_RADIO_EXT_RESULT_NO_ANSWER for a
+ * request that went out and was never answered.
+ */
+#define MTK_RADIO_EXT_RESULT_NO_ANSWER (-1)
+
 typedef void (*MtkRadioExtSmsResultFunc)(
     MtkRadioExt* radio,
     int result,
@@ -46,6 +52,13 @@ typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
     void* user_data);
 
 typedef void (*MtkRadioExtSmsReportFunc)(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data);
+
+/* A PDU with the SMSC address in front of the TPDU */
+typedef void (*MtkRadioExtSmsIncomingFunc)(
     MtkRadioExt* radio,
     const void* pdu,
     guint pdu_len,
@@ -147,6 +160,18 @@ void
 mtk_radio_ext_remove_handler(
     MtkRadioExt* self,
     gulong id);
+
+/* Acknowledges the SMS last delivered by newSmsEx (AIDL only) */
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok);
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data);
 
 /* Acknowledges the status report last delivered by the modem */
 void

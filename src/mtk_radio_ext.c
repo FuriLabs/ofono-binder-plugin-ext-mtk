@@ -35,8 +35,17 @@
 #include <gutil_log.h>
 #include <gutil_macros.h>
 
-/* Long enough for an SMS to go out over a slow IMS connection */
 #define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+
+/*
+ * The modem answers sendImsSmsEx only when the network has taken the
+ * message or the modem's IMS stack has given up on it, which takes it
+ * about 130 s when no SIP answer reaches it (an MT6789 whose firewall
+ * dropped them). The answer carries the message reference that status
+ * reports quote, so it is worth waiting for. MediaTek's own ImsService
+ * has no limit at all.
+ */
+#define MTK_RADIO_SMS_REQUEST_TIMEOUT_SEC (300)
 
 typedef GObjectClass MtkRadioExtClass;
 
@@ -54,6 +63,7 @@ enum mtk_radio_ext_signal {
     SIGNAL_IMS_REGISTRATION_INFO_CHANGED,
     SIGNAL_CALL_INFO,
     SIGNAL_SMS_STATUS_REPORT,
+    SIGNAL_NEW_SMS,
     SIGNAL_COUNT
 };
 
@@ -61,6 +71,7 @@ enum mtk_radio_ext_signal {
 #define SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME "mtk-radio-ext-ims-registration-info-changed"
 #define SIGNAL_CALL_INFO_NAME                     "mtk-radio-ext-call-info"
 #define SIGNAL_SMS_STATUS_REPORT_NAME             "mtk-radio-ext-sms-status-report"
+#define SIGNAL_NEW_SMS_NAME                       "mtk-radio-ext-new-sms"
 
 static guint mtk_radio_ext_signals[SIGNAL_COUNT] = { 0 };
 
@@ -79,6 +90,7 @@ struct mtk_radio_ext_request {
     guint id;  /* request id */
     gulong tx; /* binder transaction id */
     guint timeout_id;
+    gboolean timed_out; /* sent, but nothing came back */
     MtkRadioExt* radio;
     gint32 response_code;
     MTK_AIDL_INTERFACE aidl_iface;
@@ -351,6 +363,16 @@ mtk_radio_ext_emit_sms_status_report(
 {
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT],
         0, pdu, pdu_len);
+}
+
+void
+mtk_radio_ext_emit_new_sms(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len)
+{
+    g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_NEW_SMS], 0,
+        pdu, pdu_len);
 }
 
 void
@@ -669,7 +691,9 @@ mtk_radio_ext_sms_result_fail(
     MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
 
     if (sms_req->complete) {
-        sms_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE, 0,
+        /* A timeout is no failure: oFono would send it again */
+        sms_req->complete(req->radio, req->timed_out ?
+            MTK_RADIO_EXT_RESULT_NO_ANSWER : RADIO_ERROR_GENERIC_FAILURE, 0,
             req->user_data);
     }
 }
@@ -697,8 +721,22 @@ mtk_radio_ext_request_timeout(
 
     ofono_warn("%s: no response to request %u", req->radio->slot, req->id);
     req->timeout_id = 0;
+    req->timed_out = TRUE;
     mtk_radio_ext_request_abort(req);
     return G_SOURCE_REMOVE;
+}
+
+static
+void
+mtk_radio_ext_request_set_timeout(
+    MtkRadioExtRequest* req,
+    guint sec)
+{
+    if (req->timeout_id) {
+        g_source_remove(req->timeout_id);
+    }
+    req->timeout_id = g_timeout_add_seconds(sec,
+        mtk_radio_ext_request_timeout, req);
 }
 
 static
@@ -1280,6 +1318,8 @@ mtk_radio_ext_send_ims_sms_ex(
                 complete, destroy, user_data);
         const guint req_id = req->base.id;
 
+        mtk_radio_ext_request_set_timeout(&req->base,
+            MTK_RADIO_SMS_REQUEST_TIMEOUT_SEC);
         DBG("%s: sendImsSmsEx request id=%u code=%u expected_resp=%u pdu_len=%u",
             self->slot, req_id, code, resp_code, (unsigned int)pdu_len);
 
@@ -1340,6 +1380,25 @@ mtk_radio_ext_ack_sms_status_report(
         MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX,
         mtk_radio_ext_ack_sms_args, ok, ok ? RADIO_SMS_ACK_FAIL_NONE :
         RADIO_SMS_ACK_FAIL_UNSPECIFIED_ERROR);
+}
+
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok)
+{
+    /* The same acknowledgeLastIncomingGsmSmsEx takes either kind */
+    mtk_radio_ext_ack_sms_status_report(self, ok);
+}
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_NEW_SMS_NAME, G_CALLBACK(handler), user_data) : 0;
 }
 
 gulong
@@ -1449,6 +1508,10 @@ mtk_radio_ext_class_init(
             4, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_STRING);
     mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT] =
         g_signal_new(SIGNAL_SMS_STATUS_REPORT_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            2, G_TYPE_POINTER, G_TYPE_UINT);
+    mtk_radio_ext_signals[SIGNAL_NEW_SMS] =
+        g_signal_new(SIGNAL_NEW_SMS_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             2, G_TYPE_POINTER, G_TYPE_UINT);
 }
