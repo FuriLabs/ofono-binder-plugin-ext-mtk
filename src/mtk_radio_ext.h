@@ -51,6 +51,13 @@ typedef void (*MtkRadioExtSmsReportFunc)(
     guint pdu_len,
     void* user_data);
 
+/* A PDU with the SMSC address in front of the TPDU */
+typedef void (*MtkRadioExtSmsIncomingFunc)(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data);
+
 typedef void (*MtkRadioExtCallInfoFunc)(
     MtkRadioExt* radio,
     guint call_id,
@@ -147,6 +154,18 @@ void
 mtk_radio_ext_remove_handler(
     MtkRadioExt* self,
     gulong id);
+
+/* Acknowledges the SMS last delivered by newSmsEx (AIDL only) */
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok);
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data);
 
 /* Acknowledges the status report last delivered by the modem */
 void
