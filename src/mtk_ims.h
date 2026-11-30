@@ -45,7 +45,8 @@ typedef struct mtk_radio_ext MtkRadioExt;
 BinderExtIms*
 mtk_ims_new(
     const char* slot,
-    MtkRadioExt* radio_ext)
+    MtkRadioExt* radio_ext,
+    guint wfc_preference) /* WFC_PREFERENCE, NONE leaves it to the modem */
     G_GNUC_INTERNAL;
 
 #endif /* MTK_IMS_H */

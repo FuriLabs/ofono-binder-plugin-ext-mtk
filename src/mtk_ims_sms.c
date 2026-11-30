@@ -21,6 +21,7 @@
 #include "mtk_ims_sms.h"
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 
 #include <binder_ext_sms_impl.h>
 
@@ -40,11 +41,12 @@ typedef struct mtk_ims_sms {
     MtkRadioExt* radio_ext;
     RadioClient* ims_aosp_client;
     GPtrArray* sms;
+    gulong report_id;
+    gulong new_sms_id;
 } MtkImsSms;
 
 typedef struct mtk_ims_sms_result_request {
     int ref_count;
-    MtkImsSms* self;
     BinderExtSms* ext;
     BinderExtSmsSendFunc complete;
     GDestroyNotify destroy;
@@ -81,7 +83,7 @@ static guint mtk_ims_sms_signals[SIGNAL_COUNT] = { 0 };
 static
 MtkImsSmsResultRequest*
 mtk_ims_sms_result_request_new(
-    MtkImsSms* self,
+    BinderExtSms* ext,
     BinderExtSmsSendFunc complete,
     GDestroyNotify destroy,
     void* user_data)
@@ -90,7 +92,7 @@ mtk_ims_sms_result_request_new(
         g_slice_new0(MtkImsSmsResultRequest);
 
     req->ref_count = 1;
-    req->self = self;
+    req->ext = binder_ext_sms_ref(ext);
     req->complete = complete;
     req->destroy = destroy;
     req->user_data = user_data;
@@ -134,6 +136,48 @@ mtk_ims_sms_result_request_destroy(
 
 static
 void
+mtk_ims_sms_status_report(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data)
+{
+    MtkImsSms* self = THIS(user_data);
+    guint msg_ref;
+
+    if (mtk_util_status_report_ref(pdu, pdu_len, &msg_ref)) {
+        g_signal_emit(self, mtk_ims_sms_signals[SIGNAL_SMS_STATE_CHANGED], 0,
+            pdu, pdu_len, msg_ref);
+    } else {
+        /* Nobody can make sense of it, don't leave the modem waiting */
+        ofono_warn("Invalid SMS status report, %u bytes", pdu_len);
+        mtk_radio_ext_ack_sms_status_report(self->radio_ext, FALSE);
+    }
+}
+
+static
+void
+mtk_ims_sms_new_sms(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data)
+{
+    /* The host acknowledges it with ack_incoming */
+    g_signal_emit(THIS(user_data), mtk_ims_sms_signals[SIGNAL_SMS_RECEIVED], 0,
+        pdu, pdu_len);
+}
+
+/* ERROR_NO_RETRY came with SMS interface version 2 */
+#if defined(BINDER_EXT_SMS_INTERFACE_VERSION) && BINDER_EXT_SMS_INTERFACE_VERSION >= 2
+#  define MTK_IMS_SMS_SEND_RESULT_NO_RETRY \
+    BINDER_EXT_SMS_SEND_RESULT_ERROR_NO_RETRY
+#else
+#  define MTK_IMS_SMS_SEND_RESULT_NO_RETRY BINDER_EXT_SMS_SEND_RESULT_ERROR
+#endif
+
+static
+void
 mtk_ims_sms_result_callback(
     MtkRadioExt* radio,
     int result,
@@ -145,12 +189,19 @@ mtk_ims_sms_result_callback(
 
     if (result == RADIO_ERROR_NONE) {
         send_result = BINDER_EXT_SMS_SEND_RESULT_OK;
+    } else if (result == MTK_RADIO_EXT_RESULT_NO_ANSWER) {
+        /*
+         * It may still have gone out. Fail it, but don't let oFono send
+         * it again by itself: the user decides.
+         */
+        ofono_warn("No answer to the IMS SMS, failing it without a retry");
+        send_result = MTK_IMS_SMS_SEND_RESULT_NO_RETRY;
     } else {
         send_result = BINDER_EXT_SMS_SEND_RESULT_ERROR;
     }
 
     if (req->complete) {
-        req->complete(BINDER_EXT_SMS(req->self), send_result, msg_ref,
+        req->complete(req->ext, send_result, msg_ref,
             req->user_data);
     }
 }
@@ -179,7 +230,7 @@ mtk_ims_sms_send(
 
     DBG("Sending SMS over IMS: smsc=%s, pdu_len=%zu, msg_ref=%u", smsc, pdu_len, msg_ref);
 
-    req = mtk_ims_sms_result_request_new(self, complete, destroy, user_data);
+    req = mtk_ims_sms_result_request_new(ext, complete, destroy, user_data);
 
     ret = mtk_radio_ext_send_ims_sms_ex(self->radio_ext, smsc, pdu, pdu_len,
                                         mtk_ims_sms_result_callback,
@@ -187,6 +238,8 @@ mtk_ims_sms_send(
                                         req);
 
     if (ret == 0) {
+        /* The caller releases its own data on failure */
+        req->destroy = NULL;
         mtk_ims_sms_result_request_unref(req);
     }
 
@@ -199,7 +252,7 @@ mtk_ims_sms_cancel(
     BinderExtSms* ext,
     guint id)
 {
-    DBG("cancel is not implemented yet");
+    mtk_radio_ext_cancel(THIS(ext)->radio_ext, id);
 }
 
 static
@@ -210,6 +263,7 @@ mtk_ims_sms_ack_report(
     gboolean ok)
 {
     DBG("Acknowledging SMS report: msg_ref=%u, ok=%d", msg_ref, ok);
+    mtk_radio_ext_ack_sms_status_report(THIS(ext)->radio_ext, ok);
 }
 
 static
@@ -219,6 +273,7 @@ mtk_ims_sms_ack_incoming(
     gboolean ok)
 {
     DBG("Acknowledging incoming SMS: ok=%d", ok);
+    mtk_radio_ext_ack_incoming_sms(THIS(ext)->radio_ext, ok);
 }
 
 static
@@ -281,6 +336,10 @@ mtk_ims_sms_new(
         self->radio_ext = mtk_radio_ext_ref(radio_ext);
         self->ims_aosp_client = radio_client_ref(ims_aosp_client);
         self->sms = g_ptr_array_new_with_free_func(g_free);
+        self->report_id = mtk_radio_ext_add_sms_status_report_handler(
+            radio_ext, mtk_ims_sms_status_report, self);
+        self->new_sms_id = mtk_radio_ext_add_new_sms_handler(radio_ext,
+            mtk_ims_sms_new_sms, self);
 
         return BINDER_EXT_SMS(self);
     }
@@ -297,6 +356,9 @@ mtk_ims_sms_finalize(
     GObject* object)
 {
     MtkImsSms* self = THIS(object);
+
+    mtk_radio_ext_remove_handler(self->radio_ext, self->report_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->new_sms_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
@@ -322,7 +384,8 @@ mtk_ims_sms_class_init(
     G_OBJECT_CLASS(klass)->finalize = mtk_ims_sms_finalize;
     mtk_ims_sms_signals[SIGNAL_SMS_STATE_CHANGED] =
         g_signal_new(SIGNAL_SMS_STATE_CHANGED_NAME, type,
-            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            3, G_TYPE_POINTER, G_TYPE_UINT, G_TYPE_UINT);
     mtk_ims_sms_signals[SIGNAL_SMS_RECEIVED] =
         g_signal_new(SIGNAL_SMS_RECEIVED_NAME, type,
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
