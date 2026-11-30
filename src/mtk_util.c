@@ -111,6 +111,25 @@ mtk_util_status_report_ref(
     return FALSE;
 }
 
+gboolean
+mtk_util_is_emergency_number(
+    const char* number)
+{
+    static const char* const numbers[] = {
+        "112", "911", "000", "08", "110", "118", "119", "999"
+    };
+    guint i;
+
+    if (number) {
+        for (i = 0; i < G_N_ELEMENTS(numbers); i++) {
+            if (!strcmp(number, numbers[i])) {
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,
