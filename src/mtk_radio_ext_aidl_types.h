@@ -39,7 +39,22 @@
 #define MTK_RADIO_AIDL_VOICE_INDICATION \
     "vendor.mediatek.hardware.mtkradioex.voice.IMtkRadioExVoiceIndication"
 
+/* IMtkRadioExModem takes AT commands, IAtciResponse brings the answers */
+#define MTK_RADIO_AIDL_MODEM \
+    "vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem"
+#define MTK_RADIO_AIDL_ATCI_RESPONSE \
+    "vendor.mediatek.hardware.mtkradioex.atci.IAtciResponse"
+#define MTK_RADIO_AIDL_ATCI_INDICATION \
+    "vendor.mediatek.hardware.mtkradioex.atci.IAtciIndication"
+
+/* IMtkRadioExModem and IAtciResponse transaction codes */
+#define MTK_RADIO_AIDL_MODEM_REQ_SEND_ATCI_REQUEST AIDL_FC(7)
+#define MTK_RADIO_AIDL_MODEM_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK AIDL_FC(24)
+#define MTK_RADIO_AIDL_MODEM_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI AIDL_FC(28)
+#define MTK_RADIO_AIDL_ATCI_RESP_SEND_ATCI_RESPONSE AIDL_FC(0)
+
 #define MTK_AIDL_CLIENT_IMS 1 /* used for clientId in AIDL requests */
+#define MTK_AIDL_CLIENT_SLOT 0 /* the RIL answers ATCI on clientId 0 only */
 
 /*
  * AIDL transaction codes = FIRST_CALL_TRANSACTION + offset.
