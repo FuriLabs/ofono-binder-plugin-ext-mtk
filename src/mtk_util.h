@@ -146,17 +146,19 @@ typedef enum mtk_ims_bearer {
 } MTK_IMS_BEARER;
 
 /*
- * The IMS bearer: Wi-Fi, cellular, or unknown when not registered. Wi-Fi
- * needs both the RIL's bit 0x10 in the imsRegistrationInfo capability
- * and the modem's +EIREG saying Wi-Fi, or a call RAT or Wi-Fi PDN report
- * standing in for it. +EIREG comes on change only, so with 0x10 and none
- * of them heard yet (eireg_wifi -1) it is unknown too.
+ * The IMS bearer: unknown when not registered, else Wi-Fi with bit 0x10
+ * of the imsRegistrationInfo capability and cellular without. The RIL
+ * adds the bit, as the modem's +CIREG has no such bit, and MediaTek's
+ * ImsService takes it the same way: with it set IMS is on WLAN, without
+ * on LTE (where the modem sets IMS up itself). Since the RIL sends
+ * imsRegistrationInfo only when IMS (re)registers and on AT+CIREG=2, the
+ * reports below set or clear the bit in between: see
+ * MtkUtilImsBearerState.
  */
 MTK_IMS_BEARER
 mtk_util_ims_bearer(
     int register_state,
-    int capability,
-    int eireg_wifi)
+    int capability)
     G_GNUC_INTERNAL;
 
 /*
@@ -210,22 +212,16 @@ mtk_util_ims_capability_wifi(
     gboolean wifi)
     G_GNUC_INTERNAL;
 
-/* Whether +EIREG (imsRegInfoInd) reports a normal registration on Wi-Fi */
-gboolean
-mtk_util_eireg_wifi(
-    const gint32* info,
-    gsize count)
-    G_GNUC_INTERNAL;
-
 /*
  * What tells the IMS bearer, from the reports above as they come. Each
- * function takes one report and returns the bearer after it.
+ * function takes one report and returns the bearer after it. The newest
+ * report wins, as in MediaTek's ImsService: imsRegistrationInfo brings
+ * the RIL's bit, and +EIREG, a call RAT or a Wi-Fi PDN report set or
+ * clear it until the next one.
  */
 typedef struct mtk_util_ims_bearer_state {
     int reg_state; /* the last imsRegistrationInfo */
-    int capability;
-    int eireg_wifi; /* the last +EIREG, call RAT or Wi-Fi PDN report:
-                     * 1, 0, or -1 before the first */
+    int capability; /* its capability, 0x10 as the last report left it */
 } MtkUtilImsBearerState;
 
 void

@@ -413,38 +413,22 @@ test_ims_bearer(void)
     static const gint32 sos[] = { 1, 1, 5, 0, 0, 1, 0 };
     static const gint32 dereg[] = { 0, 0, 0, 0, 0, 1, 0 };
 
-    g_assert_cmpint(mtk_util_ims_bearer(0, 0x11, 1), == ,
-        MTK_IMS_BEARER_UNKNOWN);
-    g_assert_cmpint(mtk_util_ims_bearer(2, 0x10, 1), == ,
-        MTK_IMS_BEARER_UNKNOWN);
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x01, 1), == ,
-        MTK_IMS_BEARER_CELLULAR);
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x01, -1), == ,
-        MTK_IMS_BEARER_CELLULAR);
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x11, 1), == ,MTK_IMS_BEARER_WIFI);
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x10, 1), == ,MTK_IMS_BEARER_WIFI);
-    /* The RIL's 0x10 alone isn't Wi-Fi: +EIREG must say so too */
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x15, 0), == ,
-        MTK_IMS_BEARER_CELLULAR);
-    /* After a restart, until the next +EIREG, it can't be told */
-    g_assert_cmpint(mtk_util_ims_bearer(1, 0x15, -1), == ,
-        MTK_IMS_BEARER_UNKNOWN);
-
-    g_assert(mtk_util_eireg_wifi(wifi, G_N_ELEMENTS(wifi)));
-    g_assert(mtk_util_eireg_wifi(wifi, 6));
-    g_assert(!mtk_util_eireg_wifi(wifi, 5));
-    g_assert(!mtk_util_eireg_wifi(NULL, 7));
-    g_assert(!mtk_util_eireg_wifi(lte, G_N_ELEMENTS(lte)));
-    g_assert(!mtk_util_eireg_wifi(nr, G_N_ELEMENTS(nr)));
-    g_assert(!mtk_util_eireg_wifi(sos, G_N_ELEMENTS(sos)));
-    g_assert(!mtk_util_eireg_wifi(dereg, G_N_ELEMENTS(dereg)));
+    g_assert_cmpint(mtk_util_ims_bearer(0, 0x11), == ,MTK_IMS_BEARER_UNKNOWN);
+    g_assert_cmpint(mtk_util_ims_bearer(2, 0x10), == ,MTK_IMS_BEARER_UNKNOWN);
+    g_assert_cmpint(mtk_util_ims_bearer(1, 0x01), == ,MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(mtk_util_ims_bearer(1, 0x11), == ,MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(mtk_util_ims_bearer(1, 0x10), == ,MTK_IMS_BEARER_WIFI);
+    /* MT6835 (AIDL): 21 on Wi-Fi, 5 on LTE, also as answers to
+     * AT+CIREG=2 right after an oFono restart */
+    g_assert_cmpint(mtk_util_ims_bearer(1, 21), == ,MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(mtk_util_ims_bearer(1, 5), == ,MTK_IMS_BEARER_CELLULAR);
 
     /* MT6877: registered on LTE (5), then moved to Wi-Fi without a new
      * imsRegistrationInfo, and back */
     g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, wifi,
         G_N_ELEMENTS(wifi)), == ,0x15);
     g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_eireg(
-        0x05, wifi, G_N_ELEMENTS(wifi)), 1), == ,MTK_IMS_BEARER_WIFI);
+        0x05, wifi, G_N_ELEMENTS(wifi))), == ,MTK_IMS_BEARER_WIFI);
     g_assert_cmpint(mtk_util_ims_capability_eireg(0x15, lte,
         G_N_ELEMENTS(lte)), == ,0x05);
     g_assert_cmpint(mtk_util_ims_capability_eireg(0x15, nr,
@@ -465,12 +449,11 @@ test_ims_bearer(void)
     g_assert_cmpint(mtk_util_call_rat_wifi(1, 0), == ,-1);
     g_assert_cmpint(mtk_util_call_rat_wifi(1, 3), == ,-1);
     g_assert_cmpint(mtk_util_call_rat_wifi(2, 2), == ,-1);
-    /* MT6835 after an oFono restart: registered (21), no +EIREG yet, then
-     * a call over Wi-Fi */
+    /* A call over Wi-Fi, then one over LTE */
+    g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(5,
+        mtk_util_call_rat_wifi(1, 2) == 1)), == ,MTK_IMS_BEARER_WIFI);
     g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
-        TRUE), mtk_util_call_rat_wifi(1, 2)), == ,MTK_IMS_BEARER_WIFI);
-    g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
-        FALSE), mtk_util_call_rat_wifi(1, 1)), == ,MTK_IMS_BEARER_CELLULAR);
+        mtk_util_call_rat_wifi(1, 1) == 1)), == ,MTK_IMS_BEARER_CELLULAR);
     g_assert_cmpint(mtk_util_ims_capability_wifi(0x05, TRUE), == ,0x15);
     g_assert_cmpint(mtk_util_ims_capability_wifi(0x15, FALSE), == ,0x05);
     g_assert_cmpint(mtk_util_ims_capability_wifi(0x15, TRUE), == ,0x15);
@@ -509,15 +492,13 @@ test_wfc_pdn_wifi(void)
     g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 0, 0), == ,-1);
     g_assert_cmpint(mtk_util_wfc_pdn_wifi(NULL, 2, 0), == ,-1);
 
-    /* MT6771T: registered (21), no +EIREG ever, then the Wi-Fi PDN
-     * up and down */
-    g_assert_cmpint(mtk_util_ims_bearer(1, 21, -1), == ,MTK_IMS_BEARER_UNKNOWN);
+    /* MT6771T: no +EIREG ever, the Wi-Fi PDN going down and up */
     g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
-        TRUE), mtk_util_wfc_pdn_wifi(up0, 2, mtk_util_slot_index(
-        "imsSlot1"))), == ,MTK_IMS_BEARER_WIFI);
-    g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
-        FALSE), mtk_util_wfc_pdn_wifi(down0, 2, mtk_util_slot_index(
-        "imsSlot1"))), == ,MTK_IMS_BEARER_CELLULAR);
+        mtk_util_wfc_pdn_wifi(down0, 2, mtk_util_slot_index("imsSlot1")) ==
+        1)), == ,MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(5,
+        mtk_util_wfc_pdn_wifi(up0, 2, mtk_util_slot_index("imsSlot1")) ==
+        1)), == ,MTK_IMS_BEARER_WIFI);
 }
 
 static
@@ -552,29 +533,47 @@ test_ims_bearer_state(void)
     g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 0x15), == ,
         MTK_IMS_BEARER_WIFI);
 
-    /* After an oFono restart: registered with 0x10, no +EIREG yet */
+    /* After an oFono restart: registered with 0x10, no +EIREG yet. The
+     * RIL's bit says Wi-Fi, as for MediaTek's ImsService */
     mtk_util_ims_bearer_state_init(&s);
     g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 21), == ,
-        MTK_IMS_BEARER_UNKNOWN);
+        MTK_IMS_BEARER_WIFI);
     /* A CS call says nothing */
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_call_rat_wifi(0,
-        1)), == ,MTK_IMS_BEARER_UNKNOWN);
+        1)), == ,MTK_IMS_BEARER_WIFI);
     /* A call over IMS on Wi-Fi does, and one on LTE */
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_call_rat_wifi(1,
         2)), == ,MTK_IMS_BEARER_WIFI);
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_call_rat_wifi(1,
         1)), == ,MTK_IMS_BEARER_CELLULAR);
 
-    /* No +EIREG ever: the Wi-Fi calling PDN of this slot tells */
+    /* No +EIREG ever: the Wi-Fi calling PDN of this slot tells, not
+     * another slot's */
     mtk_util_ims_bearer_state_init(&s);
-    g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 21), == ,
-        MTK_IMS_BEARER_UNKNOWN);
+    g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 5), == ,
+        MTK_IMS_BEARER_CELLULAR);
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_wfc_pdn_wifi(up0,
-        2, 1)), == ,MTK_IMS_BEARER_UNKNOWN);
+        2, 1)), == ,MTK_IMS_BEARER_CELLULAR);
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_wfc_pdn_wifi(up0,
         2, 0)), == ,MTK_IMS_BEARER_WIFI);
     g_assert_cmpint(mtk_util_ims_bearer_wifi(&s, mtk_util_wfc_pdn_wifi(down0,
         2, 0)), == ,MTK_IMS_BEARER_CELLULAR);
+
+    /* The newest report wins: +EIREG on LTE, then a registration with
+     * the bit, then +EIREG on Wi-Fi and a registration without */
+    mtk_util_ims_bearer_state_init(&s);
+    g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 5), == ,
+        MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(mtk_util_ims_bearer_eireg(&s, lte, G_N_ELEMENTS(lte)),
+        == ,MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 21), == ,
+        MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(mtk_util_ims_bearer_eireg(&s, lte, G_N_ELEMENTS(lte)),
+        == ,MTK_IMS_BEARER_CELLULAR);
+    g_assert_cmpint(mtk_util_ims_bearer_eireg(&s, wifi, G_N_ELEMENTS(wifi)),
+        == ,MTK_IMS_BEARER_WIFI);
+    g_assert_cmpint(mtk_util_ims_bearer_registration(&s, 1, 5), == ,
+        MTK_IMS_BEARER_CELLULAR);
 }
 
 static
