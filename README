@@ -1,6 +1,247 @@
 ofono binder plugin MTK extension
 ====================================
 
-This plugin sets up IMS for devices using HIDL mtkradioex 1.x, 2.0 or 3.0 and AIDL mtkradioex.
+This plugin sets up IMS for MediaTek devices, through ofono-binder-plugin
+and the vendor's mtkradioex service: HIDL mtkradioex 1.x, 2.x or 3.0, or
+AIDL mtkradioex.
 
-It currently implements voice over lte and sms over ims
+Features
+--------
+
+- IMS registration: the modem is asked for its IMS state at start, so
+  oFono shows it registered right after a restart, and follows every
+  change after that.
+- Voice over LTE: dial, answer, hang up, DTMF, hold and resume, a second
+  call and swapping between the two.
+- Conference calls: merging (the network's conference server hosts the
+  conference; oFono keeps the merged calls as its parties) and taking one
+  party out of it again (controlImsConferenceCallMember).
+- SMS over IMS, both ways, with delivery reports. The answer to a sent
+  message is waited for up to 300 s.
+- Voice over Wi-Fi: the modem is told what it needs about Wi-Fi (see
+  below) and moves IMS between LTE and Wi-Fi itself, also during a call
+  and in airplane mode.
+- IMS bearer: whether IMS is registered over LTE/NR or Wi-Fi, from the
+  modem's registration, +EIREG, call RAT and Wi-Fi calling PDN reports,
+  for oFono's IpMultimediaSystem Bearer. This needs a
+  libofonobinderpluginext with BinderExtIms get_bearer and an oFono with
+  ofono_ims_bearer_notify(); against an older library it is left out.
+- D-Bus: an AT command channel per modem.
+
+Configuration
+-------------
+
+The extension is enabled per slot, or for all of them in [Settings], in
+ofono-binder-plugin's configuration (see mtk.conf):
+
+  [Settings]
+  extPlugin = mtk
+
+It takes one parameter, after a colon:
+
+  extPlugin = mtk:wfcPreference=wifi
+
+wfcPreference is the Wi-Fi calling preference the modem is given:
+wifi (Wi-Fi preferred), cellular (cellular preferred) or wifi-only.
+Without it the modem keeps its own.
+
+D-Bus interfaces
+----------------
+
+Each modem with the extension gets this, on its oFono modem path:
+
+org.ofono.FuriLabs.AT
+  SendCommand(string command) -> string response. It sends the command
+  over the RIL's AT command channel (HIDL mtkradioex 1.x, 2.x and 3.0, or
+  AIDL IMtkRadioExModem). Only root may call it. A modem whose channel
+  cannot be set up gets no such interface, since nothing would ever
+  answer it. Over HIDL the setup goes out oneway, as every version
+  declares it, so a RIL that ignores it is not noticed there: its
+  commands then time out.
+
+Wi-Fi calling
+-------------
+
+The modem is told of Wi-Fi the way MediaTek's own Wi-Fi calling service
+tells it: that Wi-Fi is on, which access point we're on and how well we
+hear it, our address and DNS servers, and the country when it asks where
+we are. The country comes from the mobile-broadband-provider-info
+database. The modem then decides itself when IMS moves between LTE and
+Wi-Fi.
+
+The Wi-Fi interface is the one the wifi.interface property names, or
+else wlan0 if there is one. The address, the access point and the
+signal level come from NetworkManager, or from ConnMan where
+NetworkManager isn't running.
+
+Over HIDL this works with mtkradioex 1.x, 2.x and 3.0. A 1.x modem is
+driven through the 1.0 methods and a 2.x one through the 2.0 methods,
+which already have all of it. 1.1 to 1.9 add nothing used here; 2.1 adds
+only an indication of the modem's internet use and 2.2 only video
+ringtone events.
+
+MediaTek phones build the Wi-Fi calling tunnel (IKEv2/IPsec to the
+operator's ePDG) in one of two ways, and which one decides what the rest
+of the system has to provide (see Requirements):
+
+- AP-side ePDG: the vendor's epdg_wod, wfca, charon (strongSwan) and
+  ipsec_mon run on the application processor and build the tunnel over
+  wlan0.
+- Modem-side ePDG: the modem builds the tunnel itself and sends its
+  traffic straight to the Wi-Fi chip (MediaTek's MDDP path). It never
+  shows up in a capture on wlan0.
+
+Which of the two a phone uses depends on how its vendor build configures
+CCCI and which of these components it ships, not on the chipset alone:
+ipsec_mon also works on an MT6877 set up for it. The table below gives
+the way each tested chipset was set up.
+
+Tested chipsets
+---------------
+
+What the extension talks to (mtkradioex, the RIL and the IMS stack) are
+MediaTek's services, built per chipset in the split vendor build; a
+device maker's own changes go into the system build. So the results are
+given per chipset and interface version. All on LuneOS (Halium, with the
+phone's own Android vendor), on Dutch networks:
+
+  Chipset   Interface   Tunnel (as tested)
+  MT6771    HIDL 1.x    AP-side
+  MT6771T   HIDL 2.0    AP-side
+  MT6739    HIDL 2.2    AP-side
+  MT6789    HIDL 3.0    AP-side
+  MT6877    HIDL 3.0    modem-side
+  MT6835    AIDL        modem-side
+
+Results (✓ passed, n/a not possible: the MT6789 phone has one slot):
+
+  Feature                                   MT6771    MT6771T   MT6739    MT6789    MT6877    MT6835
+                                            HIDL 1.x  HIDL 2.0  HIDL 2.2  HIDL 3.0  HIDL 3.0  AIDL
+  Extension loads and connects              ✓         ✓         ✓         ✓         ✓         ✓
+  IMS registers                             ✓         ✓         ✓ ¹       ✓         ✓         ✓
+  Registered right after oFono restart      ✓         ✓         ✓         ✓         ✓         ✓
+  AT commands                               ✓         ✓         ✓         ✓         ✓         ✓
+  Wi-Fi off/on: IMS follows                 ✓         ✓         ✓         ✓         ✓         ✓
+  VoLTE call out                            ✓         ✓         ✓         ✓         ✓         ✓
+  VoLTE call in                             ✓         ✓         ✓         ✓         ✓         ✓
+  VoWiFi call out                           ✓         ✓         ✓         ✓         ✓         ✓
+  VoWiFi call in                            ✓         ✓         ✓         ✓         ✓         ✓
+  DTMF over IMS                             ✓         ✓         ✓         ✓         ✓         ✓
+  Hold and resume                           ✓         ✓         ✓         ✓         ✓         ✓
+  Second call, swap both ways               ✓         ✓         ✓         ✓         ✓         ✓
+  Conference merge                          ✓         ✓         ✓         ✓         ✓         ✓
+  Conference: drop one party                ✓         ✓         ✓         ✓         ✓         ✓
+  Handover Wi-Fi → LTE mid-call             ✓         ✓         ✓         ✓         ✓         ✓
+  Handover LTE → Wi-Fi mid-call             ✓         ✓         ✓         ✓         ✓         ✓
+  IMS SMS out                               ✓         ✓         ✓         ✓         ✓         ✓
+  IMS SMS in                                ✓         ✓         ✓         ✓         ✓         ✓
+  SMS delivery report                       ✓         ✓         ✓         ✓         ✓         ✓
+  Airplane mode: IMS, call, SMS over Wi-Fi  ✓         ✓         ✓ ²       ✓         ✓         ✓
+  Second SIM                                ✓         ✓         ✓ ¹       n/a       ✓         ✓
+
+1. Only the slot holding LTE gets IMS. With ofono-binder-plugin's
+   SetRadioCapability = on, LTE follows the data SIM; with it off, LTE
+   stays where the modem last put it.
+2. With the default setup: the IMS SIM in the LTE slot and
+   SetRadioCapability = off, so IMS stays on Wi-Fi. With it on, taking a
+   slot offline makes oFono move LTE to the other slot, which tears IMS
+   down.
+
+Requirements
+------------
+
+The extension alone is not enough. These are what the tested phones
+needed from the rest of the system; LuneOS ships all of them.
+
+All devices:
+
+- ofono-binder-plugin must include IWLAN in the bearer bitmask of the IMS
+  data profile. MediaTek's RIL takes a bitmask of 0 as "every network
+  except IWLAN", so with the default the modem refuses the IMS
+  connection over Wi-Fi.
+- The firewall must let IPsec-protected traffic in. With an INPUT policy
+  of DROP, the network's own SIP requests (the re-INVITE after a hold,
+  the SMS acknowledgement, NOTIFY) arrive as new flows and are dropped: a
+  held call is torn down and an IMS SMS is answered only after about
+  130 s. iptables and ip6tables need
+
+    -A INPUT -m policy --dir in --pol ipsec -j ACCEPT
+
+  which needs the kernel's policy match (CONFIG_NETFILTER_XT_MATCH_POLICY).
+- ConnMan must prefer Wi-Fi (PreferredTechnologies = wifi,cellular in
+  main.conf), or with mobile data up it never rejoins Wi-Fi and IMS stays
+  on LTE.
+- MediaTek's IMS network interface (ccmniN) takes an IPv6 default route
+  from the network's router advertisements into the main table, after
+  which ordinary IPv6 traffic goes nowhere. Set
+  net.ipv6.conf.ccmni*.accept_ra_defrtr = 0.
+- ofono-binder-plugin holds the non-data SIM to 3G (MaxNonDataMode
+  defaults to umts). Where there is no 3G, as in the Netherlands, that
+  means 2G and no IMS on that SIM. Set MaxNonDataMode = lte.
+- For calls and SMS over Wi-Fi in airplane mode, oFono itself must keep
+  IMS up and allow dialling and SMS over IMS while offline. The modem
+  keeps IMS on Wi-Fi by itself.
+
+AP-side ePDG (as tested: MT6771, MT6771T, MT6739, MT6789):
+
+- epdg_wod resolves the ePDG's name through Android's DNS proxy socket
+  (/dev/socket/dnsproxyd), which nothing provides without Android's netd.
+  dummy_netd with its DNS proxy provides it; the socket must be readable
+  by epdg_wod's group.
+- The wifi.interface property must name the Wi-Fi interface where the
+  vendor leaves it empty (the MT6789 vendor tested does), or the
+  extension sets nothing up for Wi-Fi calling.
+- Where ipsec_mon runs IMS IPsec version 2.0
+  (vendor.net.ims.ipsec.version, set by ipsec_mon at run time; the
+  MT6771T vendor tested does), the modem loops protected SIP back in on
+  ccmniN and the AP must forward it into the tunnel on wlan0.
+  ipsec_mon's own `ip rule` for that is refused by Halium's
+  netutils-wrapper, and there is no netd to do it. LuneOS adds
+  the rules itself (luneos-ims-hairpin): IPv6 forwarding, accept_ra = 2 on
+  wlan0, and FORWARD
+
+    -i ccmni+ -o wlan+ -m policy --dir out --pol ipsec -j ACCEPT
+
+  Without them the kernel sends ICMPv6 "no route" into the tunnel in
+  place of the REGISTER.
+- ipsec_mon's routing table for the tunnel can miss the P-CSCFs in use
+  and deletes routes. On the MT6771 the Wi-Fi connection then dropped
+  every 25 s. LuneOS fills a table of its own from the transport-mode
+  destinations in `ip xfrm policy` (luneos-ims-pcscf-routes).
+- Don't restart epdg_wod on a user-build vendor: its init script resets
+  the modem.
+
+Modem-side ePDG (as tested: MT6877, MT6835):
+
+- MediaTek's Wi-Fi packet filter agent in the RIL (WPFA) adds NFQUEUE
+  rules to an oem_wpfa chain, which Android's netd hooks in through its
+  oem_in chain. Without netd nothing jumps to oem_wpfa. On the MT6877 the
+  ePDG's downlink sometimes arrived on wlan0 and was dropped by INPUT; the
+  hook (oem_in first in INPUT, jumping to oem_wpfa, for IPv4 and IPv6) is
+  in LuneOS's firewall for that, though it has not yet been seen to fix a
+  call. The MT6835 works without it and without dummy_netd.
+
+Per interface version
+---------------------
+
+HIDL 1.x (MT6771): the vendor registers mtkradioex 1.0 to 1.9; everything
+used here is in 1.0. setResponseFunctionsForAtci is oneway in 1.0, and a
+two-way call is refused by the HIDL stub without the RIL ever seeing it.
+
+HIDL 2.x (MT6771T, MT6739): setResponseFunctionsForAtci is declared
+oneway here too; the 2.0 stub also takes it as a two-way call.
+
+HIDL 3.0 (MT6789, MT6877): on the MT6877, dialling while a call is active
+does not hold that call, so the extension holds it first.
+
+AIDL (MT6835): IMtkRadioExIms per slot, and the AT command channel on
+IMtkRadioExModem.
+
+Tests
+-----
+
+The unit tests run on the build host:
+
+  make -C unit test
+
+and under valgrind with `make -C unit valgrind`.
