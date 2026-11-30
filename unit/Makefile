@@ -3,7 +3,7 @@
 .PHONY: clean all
 
 # SKIP_UNITS leaves some out, e.g. for a checker they can't run under
-UNITS = unit_util unit_ims unit_ims_call unit_ims_sms unit_cm_dbus unit_nm_dbus
+UNITS = unit_util unit_iface unit_ims unit_ims_call unit_ims_sms unit_cm_dbus unit_nm_dbus
 RUN_UNITS = $(filter-out $(SKIP_UNITS),$(UNITS))
 
 all:
