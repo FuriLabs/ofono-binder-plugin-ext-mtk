@@ -87,6 +87,7 @@ struct mtk_radio_ext_iface {
     const char* mtk_indication_iface;
     const char* atci_response_iface;
     const char* atci_indication_iface;
+    /* setResponseFunctionsForAtci is oneway (1.0), else it is answered */
     const char* mwi_response_iface;
     const char* mwi_indication_iface;
     const char* voice_iface;
@@ -121,6 +122,12 @@ struct mtk_radio_ext_iface {
     MtkRadioExtArgWriteFunc set_wifi_ip_address_args;
     /* (const char* const* strings, guint count), a vec<string> or String[] */
     MtkRadioExtArgWriteFunc strings_args;
+    /*
+     * setWifiAssociated's and setLocationInfo's, given the same strings
+     * as strings_args. NULL where they go as those strings.
+     */
+    MtkRadioExtArgWriteFunc wifi_associated_args;
+    MtkRadioExtArgWriteFunc location_info_args;
     /* (gint32 control, guint conf_id, const char* address, guint call_id) */
     MtkRadioExtArgWriteFunc conf_member_args;
     MtkRadioExtReadStringsFunc read_strings;

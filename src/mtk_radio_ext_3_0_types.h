@@ -49,15 +49,20 @@
     c(10, ON_WIFI_PDN_OOS) \
     c(11, ON_WIFI_LOCK)
 
-/* c(req, resp, callName, CALL_NAME) */
+/*
+ * c(req, resp, callName, CALL_NAME); resp is IMtkRadioExResponse's
+ * sendWifiEnabledResponse and sendWifiIpAddressResponse (126 and 128 in
+ * 2.0, where 3.0 has setNROptionResponse and disableAllCALinksResponse)
+ */
 #define MTK_RADIO_EXT_MTK_CALL_3_0(c) \
-    c(137, 126, setWifiEnabled, SET_WIFI_ENABLED) \
-    c(140, 128, setWifiIpAddress, SET_WIFI_IP_ADDRESS)
+    c(137, 123, setWifiEnabled, SET_WIFI_ENABLED) \
+    c(140, 125, setWifiIpAddress, SET_WIFI_IP_ADDRESS)
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_IMS_CALL_3_0(c) \
     c(14, 7, setImsEnabled, SET_IMS_ENABLED) \
     c(26, 23, imsBearerStateConfirm, IMS_BEARER_STATE_CONFIRM) \
+    c(29, 28, setImsRegistrationReport, SET_IMS_REGISTRATION_REPORT) \
     c(15, 8, setImsCfg, SET_IMS_CFG) \
     c(18, 11, controlImsConferenceCallMember, \
         CONTROL_IMS_CONFERENCE_CALL_MEMBER) \

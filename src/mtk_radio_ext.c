@@ -1538,6 +1538,7 @@ mtk_radio_ext_set_wifi_associated(
     DBG("%s %s ssid %s ap %s mtu %s mac %s", data[0], associated ?
         "associated" : "not associated", data[2], data[3], data[4], data[5]);
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ASSOCIATED,
+        self->iface->wifi_associated_args ? self->iface->wifi_associated_args :
         self->iface->strings_args, data, (guint)G_N_ELEMENTS(data));
     g_free(hex);
     g_free(ap);
@@ -1587,7 +1588,9 @@ mtk_radio_ext_set_location_info(
     if (G_LIKELY(self)) {
         DBG("%s: country %s", self->slot, info[9]);
         mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_LOCATION_INFO,
-            self->iface->strings_args, info, (guint)G_N_ELEMENTS(info));
+            self->iface->location_info_args ?
+            self->iface->location_info_args : self->iface->strings_args,
+            info, (guint)G_N_ELEMENTS(info));
     }
 }
 
