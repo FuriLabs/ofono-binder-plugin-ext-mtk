@@ -29,6 +29,11 @@ typedef struct test_radio_state {
     int reg_queries;
     int handlers_at_query; /* how many were there to hear the answer */
     int hangup_all;
+    int conf_removes;
+    gboolean no_conf_remove; /* the interface hasn't got it */
+    guint last_conf_id;
+    guint last_conf_call_id;
+    char last_conf_address[32];
     int wifi_enabled;
     gboolean last_wifi_on;
     gboolean last_wfc_in_apm;
@@ -70,6 +75,13 @@ gboolean test_radio_pending(void);
 void test_radio_complete(int error, guint msg_ref);
 
 void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
+void test_radio_call_info_mode(guint id, CallInfoMsgType type, guint mode,
+    const char* number);
+void test_radio_econf(guint conf_id, guint call_id, gboolean added);
+/* The parties still in the conference, NULL terminated */
+void test_radio_conf_info(const char* const* parties);
+void test_radio_conf_info_gone(const char* const* parties,
+    const char* const* gone);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
 void test_radio_ims_registration_info(int register_state, int capability);
 void test_radio_sms_status_report(const void* pdu, guint len);
