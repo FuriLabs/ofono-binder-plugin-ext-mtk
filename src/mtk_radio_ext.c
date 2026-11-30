@@ -1677,6 +1677,37 @@ mtk_radio_ext_hangup_all(
         complete, destroy, user_data);
 }
 
+/* controlImsConferenceCallMember's controlType, ImsRILAdapter's values */
+#define MTK_CONF_MEMBER_REMOVE 0
+
+guint
+mtk_radio_ext_remove_conference_member(
+    MtkRadioExt* self,
+    guint conf_id,
+    const char* address,
+    guint call_id,
+    MtkRadioExtResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    const gint32 req_code = mtk_radio_ext_req_code_for(self,
+        MTK_RADIO_REQ_CONTROL_IMS_CONFERENCE_CALL_MEMBER);
+    const gint32 resp_code = mtk_radio_ext_resp_code_for(self,
+        IMS_RADIO_RESP_CONTROL_IMS_CONFERENCE_CALL_MEMBER);
+
+    if (req_code < 0 || resp_code < 0 || !address) {
+        DBG("controlImsConferenceCallMember not supported");
+        return 0;
+    }
+    DBG("%s: removing party %u from conference %u", self->slot, call_id,
+        conf_id);
+    return mtk_radio_ext_result_request_submit(self,
+        MTK_RADIO_REQ_CONTROL_IMS_CONFERENCE_CALL_MEMBER,
+        req_code, resp_code, self->iface->conf_member_args,
+        complete, destroy, user_data,
+        (gint32)MTK_CONF_MEMBER_REMOVE, conf_id, address, call_id);
+}
+
 guint
 mtk_radio_ext_send_ims_sms_ex(
     MtkRadioExt* self,

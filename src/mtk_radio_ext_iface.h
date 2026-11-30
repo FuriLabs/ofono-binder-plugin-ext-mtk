@@ -121,6 +121,8 @@ struct mtk_radio_ext_iface {
     MtkRadioExtArgWriteFunc set_wifi_ip_address_args;
     /* (const char* const* strings, guint count), a vec<string> or String[] */
     MtkRadioExtArgWriteFunc strings_args;
+    /* (gint32 control, guint conf_id, const char* address, guint call_id) */
+    MtkRadioExtArgWriteFunc conf_member_args;
     MtkRadioExtReadStringsFunc read_strings;
     MtkRadioExtReadIntsFunc read_ints;
 

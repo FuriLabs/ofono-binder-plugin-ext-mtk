@@ -242,6 +242,23 @@ mtk_radio_ext_hidl_sms_ims_message(
     mtk_ims_sms_gsm_message(writer, gsm, pdu, tpdu_len, &parent);
 }
 
+/* controlImsConferenceCallMember's arguments after the serial */
+static void
+mtk_radio_ext_hidl_conf_member_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const gint32 control = va_arg(va, gint32);
+    const guint conf_id = va_arg(va, guint);
+    const char* address = va_arg(va, const char*);
+    const guint call_id = va_arg(va, guint);
+
+    gbinder_writer_append_int32(args, control);
+    gbinder_writer_append_int32(args, (gint32)conf_id);
+    gbinder_writer_append_hidl_string_copy(args, address);
+    gbinder_writer_append_int32(args, (gint32)call_id);
+}
+
 static void
 mtk_radio_ext_hidl_set_wifi_enabled_args(
     GBinderWriter* args,
@@ -1278,6 +1295,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
+    .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,
     .read_ints = mtk_radio_ext_hidl_read_ints,
     .initialize = mtk_radio_ext_hidl_initialize
@@ -1334,6 +1352,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
+    .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,
     .read_ints = mtk_radio_ext_hidl_read_ints,
     .initialize = mtk_radio_ext_hidl_initialize
@@ -1405,6 +1424,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
+    .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,
     .read_ints = mtk_radio_ext_hidl_read_ints,
     .initialize = mtk_radio_ext_hidl_initialize
