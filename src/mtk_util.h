@@ -37,6 +37,15 @@ mtk_util_parse_call_info(
     G_GNUC_INTERNAL;
 
 /*
+ * The 0-based index of "imsSlotN" (HIDL) or "slotN" (AIDL), -1 if slot
+ * isn't one of them.
+ */
+int
+mtk_util_slot_index(
+    const char* slot)
+    G_GNUC_INTERNAL;
+
+/*
  * Modem path for "imsSlotN" (HIDL) or "slotN" (AIDL), NULL if slot isn't
  * one of them. Free with g_free.
  */
@@ -127,6 +136,127 @@ mtk_util_wifi_enable_cause(
 guint32
 mtk_util_ipv4_prefix_len(
     const char* netmask)
+    G_GNUC_INTERNAL;
+
+/* Which access network IMS is registered over */
+typedef enum mtk_ims_bearer {
+    MTK_IMS_BEARER_UNKNOWN,
+    MTK_IMS_BEARER_CELLULAR,
+    MTK_IMS_BEARER_WIFI
+} MTK_IMS_BEARER;
+
+/*
+ * The IMS bearer: Wi-Fi, cellular, or unknown when not registered. Wi-Fi
+ * needs both the RIL's bit 0x10 in the imsRegistrationInfo capability
+ * and the modem's +EIREG saying Wi-Fi, or a call RAT or Wi-Fi PDN report
+ * standing in for it. +EIREG comes on change only, so with 0x10 and none
+ * of them heard yet (eireg_wifi -1) it is unknown too.
+ */
+MTK_IMS_BEARER
+mtk_util_ims_bearer(
+    int register_state,
+    int capability,
+    int eireg_wifi)
+    G_GNUC_INTERNAL;
+
+/*
+ * The capability with bit 0x10 brought up to date by a +EIREG that
+ * reports a normal registration: set on Wi-Fi, cleared otherwise. The
+ * RIL sends imsRegistrationInfo only when IMS (re)registers, not on a
+ * handover between LTE and Wi-Fi that keeps the registration, so its
+ * 0x10 can be older than the +EIREG. Any other +EIREG leaves it as is.
+ */
+int
+mtk_util_ims_capability_eireg(
+    int capability,
+    const gint32* info,
+    gsize count)
+    G_GNUC_INTERNAL;
+
+/*
+ * What a callRatIndication says about the IMS bearer: 1 for a call over
+ * IMS on Wi-Fi, 0 for one over IMS on LTE, -1 when it says nothing about
+ * it (a circuit-switched call, an unknown domain or RAT). A call goes
+ * over the bearer IMS is registered on, and after an oFono restart this
+ * comes before the next +EIREG does.
+ */
+int
+mtk_util_call_rat_wifi(
+    int domain,
+    int rat)
+    G_GNUC_INTERNAL;
+
+/*
+ * What an MWI onWfcPdnStateChanged says about the IMS bearer of the slot
+ * with this 0-based index: 1 when its Wi-Fi calling PDN is up, 0 when it
+ * is down, -1 when it says nothing about it (another SIM, too short, or
+ * an unknown state). The ints are { state, simIdx }, as MediaTek's
+ * WfcHandler reads them, and IWlanNetworkService has state 1 for
+ * registered on IWLAN, 2 for searching and anything else for not
+ * registered. Some modems never send +EIREG, and this is all that tells
+ * Wi-Fi from LTE there (MT6771T, HIDL 2.0, 28 Nov 2026).
+ */
+int
+mtk_util_wfc_pdn_wifi(
+    const gint32* values,
+    gsize count,
+    int slot_index)
+    G_GNUC_INTERNAL;
+
+/* The capability with bit 0x10 set (wifi) or cleared (not) */
+int
+mtk_util_ims_capability_wifi(
+    int capability,
+    gboolean wifi)
+    G_GNUC_INTERNAL;
+
+/* Whether +EIREG (imsRegInfoInd) reports a normal registration on Wi-Fi */
+gboolean
+mtk_util_eireg_wifi(
+    const gint32* info,
+    gsize count)
+    G_GNUC_INTERNAL;
+
+/*
+ * What tells the IMS bearer, from the reports above as they come. Each
+ * function takes one report and returns the bearer after it.
+ */
+typedef struct mtk_util_ims_bearer_state {
+    int reg_state; /* the last imsRegistrationInfo */
+    int capability;
+    int eireg_wifi; /* the last +EIREG, call RAT or Wi-Fi PDN report:
+                     * 1, 0, or -1 before the first */
+} MtkUtilImsBearerState;
+
+void
+mtk_util_ims_bearer_state_init(
+    MtkUtilImsBearerState* state)
+    G_GNUC_INTERNAL;
+
+/* imsRegistrationInfo */
+MTK_IMS_BEARER
+mtk_util_ims_bearer_registration(
+    MtkUtilImsBearerState* state,
+    int register_state,
+    int capability)
+    G_GNUC_INTERNAL;
+
+/* +EIREG (imsRegInfoInd) */
+MTK_IMS_BEARER
+mtk_util_ims_bearer_eireg(
+    MtkUtilImsBearerState* state,
+    const gint32* info,
+    gsize count)
+    G_GNUC_INTERNAL;
+
+/*
+ * A call RAT or Wi-Fi PDN report, as mtk_util_call_rat_wifi() or
+ * mtk_util_wfc_pdn_wifi() reads it: -1 changes nothing.
+ */
+MTK_IMS_BEARER
+mtk_util_ims_bearer_wifi(
+    MtkUtilImsBearerState* state,
+    int wifi)
     G_GNUC_INTERNAL;
 
 /*
