@@ -57,6 +57,7 @@
     c(40, setImscfg,              SET_IMS_CFG) \
     c(52, setWifiEnabled,         SET_WIFI_ENABLED) \
     c(53, setWifiIpAddress,       SET_WIFI_IP_ADDRESS) \
+    c(56, responseAcknowledgementMtk, RESPONSE_ACKNOWLEDGEMENT_MTK) \
     c(57, setResponseFunctionsMtk, SET_RESPONSE_FUNCTIONS_IMS)
 
 /* IMtkRadioExImsResponse transaction codes */
@@ -122,6 +123,7 @@
 #define MTK_RADIO_AIDL_VOICE_CALL(c) \
     c(0,  hangupAll,                    HANGUP_ALL) \
     c(11, setCallIndication,            SET_CALL_INDICATION) \
+    c(24, responseAcknowledgementMtk,   RESPONSE_ACKNOWLEDGEMENT_MTK) \
     c(25, setResponseFunctionsMtk,      SET_RESPONSE_FUNCTIONS_MTK) \
     c(26, setResponseFunctionsMtkIms,   SET_RESPONSE_FUNCTIONS_MTK_IMS)
 
