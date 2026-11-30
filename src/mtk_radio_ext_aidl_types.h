@@ -92,6 +92,7 @@
     c(0,  imsBearerStateConfirm,  IMS_BEARER_STATE_CONFIRM) \
     c(3,  acknowledgeLastIncomingGsmSmsEx, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX) \
     c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
+    c(11, setImsRegistrationReport, SET_IMS_REGISTRATION_REPORT) \
     c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
     c(40, setImscfg,              SET_IMS_CFG) \
     c(42, setWfcProfile,          SET_WFC_PROFILE) \

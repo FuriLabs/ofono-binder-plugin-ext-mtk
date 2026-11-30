@@ -40,6 +40,8 @@
 #include "mtk_ims_call.h"
 #include "mtk_ims_sms.h"
 #include "mtk_radio_ext.h"
+#include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 
 #include <binder_ext_slot_impl.h>
 
@@ -185,7 +187,15 @@ mtk_slot_new(
     }
 
     if (self->radio_ext) {
-        self->ims = mtk_ims_new(slot_name, self->radio_ext);
+        /* extPlugin = mtk:wfcPreference=wifi, cellular or wifi-only */
+        const char* wfc = params ? g_hash_table_lookup(params,
+            "wfcPreference") : NULL;
+        const guint preference = mtk_util_wfc_preference(wfc);
+
+        if (wfc && preference == WFC_PREFERENCE_NONE) {
+            ofono_warn("%s: unknown wfcPreference %s", slot_name, wfc);
+        }
+        self->ims = mtk_ims_new(slot_name, self->radio_ext, preference);
         self->ims_call = mtk_ims_call_new(self->radio_ext, self->ims_aosp_client);
         self->ims_sms = mtk_ims_sms_new(self->radio_ext, self->ims_aosp_client);
     }

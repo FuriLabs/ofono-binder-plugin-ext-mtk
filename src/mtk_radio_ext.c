@@ -1403,6 +1403,24 @@ mtk_radio_ext_set_ims_cfg(
         viwifi_enable, sms_enable, eims_enable);
 }
 
+static
+void
+mtk_radio_ext_no_args(
+    GBinderWriter* args,
+    va_list va)
+{
+}
+
+/* AT+CIREG=2: the modem answers with imsRegistrationInfo. AIDL only. */
+void
+mtk_radio_ext_query_ims_registration(
+    MtkRadioExt* self)
+{
+    /* The response tells nothing that the indication doesn't */
+    mtk_radio_ext_send_untracked(self,
+        MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT, mtk_radio_ext_no_args);
+}
+
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
