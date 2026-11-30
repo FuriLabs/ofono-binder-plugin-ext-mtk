@@ -27,6 +27,7 @@
 
 #include <radio_client.h>
 #include <radio_request.h>
+#include <radio_voice_types.h>
 
 #include <gbinder_reader.h>
 #include <gbinder_writer.h>
@@ -289,11 +290,16 @@ mtk_ims_call_dial(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
+    const RADIO_AIDL_INTERFACE iface_aidl =
+        radio_client_aidl_interface(self->ims_aosp_client);
+    const guint32 code = (iface_aidl == RADIO_VOICE_INTERFACE) ?
+        RADIO_VOICE_REQ_DIAL : RADIO_REQ_DIAL;
 
     /* Mostly duplicated from ofono-binder-plugin's binder_voicecall_dial */
     // TODO: can we call back into ofono-binder-plugin with imsAospSlot instead?
     GBinderParent parent;
     RadioDial* dialInfo;
+    gint32 initial_size;
     GBinderWriter writer;
     RadioRequest* req;
     MtkImsCallResultRequest* result_req = NULL;
@@ -301,26 +307,48 @@ mtk_ims_call_dial(
     result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
                                                  user_data);
 
+    if (!self->ims_aosp_client) {
+        DBG("No AOSP IRadio imsSlot client available, can't place dial request");
+        if (complete) {
+            complete(ext, BINDER_EXT_CALL_RESULT_ERROR, user_data);
+        }
+        mtk_ims_call_result_request_unref(result_req);
+        return 0;
+    }
+
     /* dial(int32 serial, Dial dialInfo) */
-    req = radio_request_new(self->ims_aosp_client, RADIO_REQ_DIAL, &writer,
+    req = radio_request_new(self->ims_aosp_client, code, &writer,
         mtk_ims_call_radio_request_complete,
         mtk_ims_call_result_request_destroy, result_req);
 
-    /* Prepare the Dial structure */
-    dialInfo = gbinder_writer_new0(&writer, RadioDial);
-    dialInfo->clir = clir;
-    binder_copy_hidl_string(&writer, &dialInfo->address, number);
+    if (iface_aidl == RADIO_AIDL_INTERFACE_NONE) {
+        /* HIDL: write RadioDial struct with hidl strings */
+        dialInfo = gbinder_writer_new0(&writer, RadioDial);
+        dialInfo->clir = clir;
+        binder_copy_hidl_string(&writer, &dialInfo->address, number);
 
-    /* Write the parent structure */
-    parent.index = gbinder_writer_append_buffer_object(&writer, dialInfo,
-        sizeof(*dialInfo));
+        /* Write the parent structure */
+        parent.index = gbinder_writer_append_buffer_object(&writer, dialInfo,
+            sizeof(*dialInfo));
 
-    /* Write the string data */
-    binder_append_hidl_string_data(&writer, dialInfo, address, parent.index);
+        /* Write the string data */
+        binder_append_hidl_string_data(&writer, dialInfo, address,
+            parent.index);
 
-    /* UUS information is empty but we still need to write a buffer */
-    parent.offset = G_STRUCT_OFFSET(RadioDial, uusInfo.data.ptr);
-    gbinder_writer_append_buffer_object_with_parent(&writer, NULL, 0, &parent);
+        /* UUS information is empty but we still need to write a buffer */
+        parent.offset = G_STRUCT_OFFSET(RadioDial, uusInfo.data.ptr);
+        gbinder_writer_append_buffer_object_with_parent(&writer, NULL, 0, &parent);
+    } else {
+        /* AIDL: write Dial parcelable, from binder_voicecall.c */
+        gbinder_writer_append_int32(&writer, 1); /* non-null parcelable */
+        initial_size = gbinder_writer_bytes_written(&writer);
+        gbinder_writer_append_int32(&writer, -1); /* size placeholder */
+        gbinder_writer_append_string16(&writer, number);
+        gbinder_writer_append_int32(&writer, clir);
+        gbinder_writer_append_int32(&writer, 0); /* UUS info array size */
+        gbinder_writer_overwrite_int32(&writer, initial_size,
+            gbinder_writer_bytes_written(&writer) - initial_size);
+    }
 
     // result_req = mtk_ims_call_result_request_new(ext, complete, destroy, user_data);
 
@@ -499,7 +527,8 @@ mtk_ims_call_new(
 
         self->radio_ext = mtk_radio_ext_ref(radio_ext);
         self->ims_aosp_client = radio_client_ref(ims_aosp_client);
-        self->calls = g_ptr_array_new_with_free_func(g_free);
+        /* get_calls() hands out pdata, which has to be NULL terminated */
+        self->calls = g_ptr_array_new_null_terminated(0, g_free, TRUE);
 
         mtk_radio_ext_add_call_info_handler(radio_ext,
                 mtk_ims_call_handle_call_info, self);

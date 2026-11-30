@@ -41,6 +41,8 @@ SRC = \
   mtk_ims_call.c \
   mtk_ims_sms.c \
   mtk_radio_ext.c \
+  mtk_radio_ext_hidl.c \
+  mtk_radio_ext_aidl.c \
   mtk_plugin.c \
   mtk_slot.c \
   nm_dbus.c \
