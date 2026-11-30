@@ -1471,6 +1471,7 @@ mtk_radio_ext_finalize(
     gbinder_local_object_drop(self->voice_indication);
     gbinder_client_unref(self->client);
     gbinder_client_unref(self->voice_client);
+    gbinder_client_unref(self->modem_client);
     gbinder_remote_object_unref(self->remote);
     gbinder_remote_object_unref(self->voice_remote);
     gutil_idle_pool_unref(self->pool);

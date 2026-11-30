@@ -43,6 +43,7 @@ struct mtk_radio_ext {
     /* AIDL voice interface (NULL for HIDL) */
     GBinderClient* voice_client;
     GBinderRemoteObject* voice_remote;
+    GBinderClient* modem_client; /* AIDL IMtkRadioExModem, for AT commands */
     GBinderLocalObject* voice_response;
     GBinderLocalObject* voice_indication;
     GUtilIdlePool* pool;
