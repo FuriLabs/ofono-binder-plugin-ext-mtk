@@ -861,6 +861,29 @@ mtk_radio_ext_aidl_handle_sms_status_report(
 }
 
 static gboolean
+mtk_radio_ext_aidl_handle_new_sms(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    /* newSmsEx(int type, byte[] pdu), the SMSC address and the TPDU */
+    GBinderReader reader;
+    const void* pdu;
+    gsize count = 0;
+
+    gbinder_reader_copy(&reader, args);
+    pdu = gbinder_reader_read_byte_array(&reader, &count);
+    if (pdu && count) {
+        DBG("%s: newSmsEx, %u bytes", self->slot, (guint)count);
+        mtk_radio_ext_emit_new_sms(self, pdu, (guint)count);
+    } else {
+        /* Nobody can take it, so don't leave the modem waiting for us */
+        ofono_warn("%s: failed to parse newSmsEx", self->slot);
+        mtk_radio_ext_ack_incoming_sms(self, FALSE);
+    }
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_aidl_handle_ims_indication(
     MtkRadioExt* self,
     IMS_RADIO_IND ind_id,
@@ -873,6 +896,8 @@ mtk_radio_ext_aidl_handle_ims_indication(
         return mtk_radio_ext_aidl_handle_call_info_indication(self, args);
     case IMS_RADIO_IND_NEW_SMS_STATUS_REPORT_EX:
         return mtk_radio_ext_aidl_handle_sms_status_report(self, args);
+    case IMS_RADIO_IND_NEW_SMS_EX:
+        return mtk_radio_ext_aidl_handle_new_sms(self, args);
     case IMS_RADIO_IND_IMS_REG_STATUS_REPORT:
         return mtk_radio_ext_aidl_handle_ims_reg_status_report(self, args);
     case IMS_RADIO_IND_IMS_CFG_CONFIG_CHANGED:
