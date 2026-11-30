@@ -158,8 +158,8 @@ mtk_radio_ext_aidl_sms_ims_message(
 {
     int smsc_len = pdu_len - tpdu_len;
     char* tpdu;
-    gint32 ims_initial_size;
-    gint32 gsm_initial_size;
+    gsize ims_initial_size;
+    gsize gsm_initial_size;
     const gint32 tech = RADIO_TECH_FAMILY_3GPP;
     const gboolean retry = FALSE;
     const gint32 message_ref = 0;
@@ -188,9 +188,9 @@ mtk_radio_ext_aidl_sms_ims_message(
     g_free(tpdu);
 
     gbinder_writer_overwrite_int32(writer, gsm_initial_size,
-        gbinder_writer_bytes_written(writer) - gsm_initial_size);
+        (gint32)(gbinder_writer_bytes_written(writer) - gsm_initial_size));
     gbinder_writer_overwrite_int32(writer, ims_initial_size,
-        gbinder_writer_bytes_written(writer) - ims_initial_size);
+        (gint32)(gbinder_writer_bytes_written(writer) - ims_initial_size));
 }
 
 static gboolean
@@ -978,6 +978,13 @@ mtk_radio_ext_aidl_initialize(
     return TRUE;
 }
 
+/*
+ * The tables below first set every code to -1 (unsupported) and then the
+ * ones the interface has, which is what -Woverride-init warns about.
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverride-init"
+
 const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .type = MTK_RADIO_IFACE_AIDL,
     .version = MTK_RADIO_INTERFACE_NONE,
@@ -1035,3 +1042,5 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .set_wifi_ip_address_args = mtk_radio_ext_aidl_set_wifi_ip_address_args,
     .initialize = mtk_radio_ext_aidl_initialize
 };
+
+#pragma GCC diagnostic pop

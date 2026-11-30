@@ -500,33 +500,33 @@ mtk_radio_ext_response(
     mtk_radio_ext_dump_data(&reader);
 
     if (info && info->serial) {
-        MtkRadioExtRequest* req = g_hash_table_lookup(self->requests,
+        MtkRadioExtRequest* pending = g_hash_table_lookup(self->requests,
             KEY(info->serial));
 
         /* Match response to pending request by both transaction code AND the
            interface the request was originally sent on. */
         gboolean code_match = FALSE;
-        if (req) {
-            if (req->response_code == code &&
-                req->aidl_iface == aidl_iface) {
+        if (pending) {
+            if (pending->response_code == code &&
+                pending->aidl_iface == aidl_iface) {
                 code_match = TRUE;
             }
         }
 
         if (code_match) {
             g_object_ref(self);
-            if (req->handle_response) {
-                req->handle_response(req, info, &reader);
+            if (pending->handle_response) {
+                pending->handle_response(pending, info, &reader);
             }
             g_hash_table_remove(self->requests, KEY(info->serial));
             g_object_unref(self);
         } else {
-            if (req) {
+            if (pending) {
                 /* responses like setImsCfgFeatureValue or setImsCfg don't actually have anything to return (they just return RadioError if available)
                    this will cause a lot of false positives because we assume a request is always available (else its unexpected)
                    but this is not the cause, at least not when response doesn't return anything but a possible error message (which goes for a lot of IMS methods!)
                    so lets only mark the status as failed if a request payload does exist and we really don't have a response for it */
-                DBG("Unexpected response %s %u, expected response code is %d", iface, code, req->response_code);
+                DBG("Unexpected response %s %u, expected response code is %d", iface, code, pending->response_code);
                 *status = GBINDER_STATUS_FAILED;
             }
         }
@@ -547,8 +547,7 @@ mtk_radio_ext_result_response(
     const GBinderReader* args)
 {
     MtkRadioExt* self = req->radio;
-    MtkRadioExtResultRequest* result_req = G_CAST(req,
-        MtkRadioExtResultRequest, base);
+    MtkRadioExtResultRequest* result_req = (MtkRadioExtResultRequest*)req;
 
     if (result_req->complete) {
         // responses without RadioResponseInfo get discarded earlier
@@ -564,8 +563,7 @@ mtk_radio_ext_sms_result_response(
     const GBinderReader* args)
 {
     MtkRadioExt* self = req->radio;
-    MtkRadioExtSmsResultRequest* sms_req = G_CAST(req,
-        MtkRadioExtSmsResultRequest, base);
+    MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
     guint msg_ref = 0;
     gint err = 0;
 
@@ -738,7 +736,7 @@ mtk_radio_ext_result_request_submit(
         MtkRadioExtResultRequest* req =
             mtk_radio_ext_result_request_new(self, resp_code,
                 complete, destroy, user_data);
-        const guint req_id = req->base.id;
+        const guint serial = req->base.id;
 
         if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
             client = (aidl_iface == MTK_AIDL_VOICE && self->voice_client) ?
@@ -749,7 +747,7 @@ mtk_radio_ext_result_request_submit(
 
         args = gbinder_client_new_request2(client, req_code);
         gbinder_local_request_init_writer(args, &writer);
-        gbinder_writer_append_int32(&writer, req_id);
+        gbinder_writer_append_int32(&writer, serial);
         if (write_args) {
             va_list va;
 
@@ -765,14 +763,14 @@ mtk_radio_ext_result_request_submit(
         }
 
         /* Submit the request */
-        mtk_radio_ext_submit_request(&req->base, req_code, req_id,
+        mtk_radio_ext_submit_request(&req->base, req_code, serial,
             aidl_iface, args);
         gbinder_local_request_unref(args);
         if (req->base.tx) {
             /* Success */
-            return req_id;
+            return serial;
         }
-        g_hash_table_remove(self->requests, KEY(req_id));
+        g_hash_table_remove(self->requests, KEY(serial));
     }
     return 0;
 }
