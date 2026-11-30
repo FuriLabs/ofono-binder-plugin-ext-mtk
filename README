@@ -17,15 +17,26 @@ Features
   conference; oFono keeps the merged calls as its parties) and taking one
   party out of it again (controlImsConferenceCallMember).
 - SMS over IMS, both ways, with delivery reports. The answer to a sent
-  message is waited for up to 300 s.
+  message is waited for up to 300 s. Without one the message fails, and
+  oFono doesn't send it again by itself, as it may have gone out
+  (BINDER_EXT_SMS_SEND_RESULT_ERROR_NO_RETRY; against an older library a
+  plain error, which oFono may retry).
 - Voice over Wi-Fi: the modem is told what it needs about Wi-Fi (see
   below) and moves IMS between LTE and Wi-Fi itself, also during a call
   and in airplane mode.
-- IMS bearer: whether IMS is registered over LTE/NR or Wi-Fi, from the
-  modem's registration, +EIREG, call RAT and Wi-Fi calling PDN reports,
-  for oFono's IpMultimediaSystem Bearer. This needs a
-  libofonobinderpluginext with BinderExtIms get_bearer and an oFono with
-  ofono_ims_bearer_notify(); against an older library it is left out.
+- IMS bearer: whether IMS is registered over LTE/NR or Wi-Fi, for
+  oFono's IpMultimediaSystem RegistrationTechnology, and each IMS call
+  flagged BINDER_EXT_CALL_FLAG_IWLAN while IMS is on Wi-Fi, for the call's
+  Bearer. It comes from the Wi-Fi bit the RIL sets in the IMS
+  registration info, asked for at start, as MediaTek's ImsService reads
+  it; +EIREG, call RAT and Wi-Fi calling PDN reports update it, the
+  newest winning. This needs a libofonobinderpluginext with BinderExtIms
+  get_registration_technology (IMS interface version 2); against an
+  older library it is left out.
+- Wi-Fi calling preference: the configured wfcPreference (see below), for
+  oFono's IpMultimediaSystem WfcPreference. This needs get_wfc_preference
+  (IMS interface version 3) and ofono_ims_wfc_preference_notify(); against
+  an older library it is left out.
 - D-Bus: an AT command channel per modem.
 
 Configuration
@@ -43,7 +54,8 @@ It takes one parameter, after a colon:
 
 wfcPreference is the Wi-Fi calling preference the modem is given:
 wifi (Wi-Fi preferred), cellular (cellular preferred) or wifi-only.
-Without it the modem keeps its own.
+Without it the modem keeps its own. oFono shows it, read-only, as
+IpMultimediaSystem's WfcPreference ("unknown" without one).
 
 D-Bus interfaces
 ----------------
