@@ -103,17 +103,14 @@ mtk_radio_ext_set_ims_cfg(
     GDestroyNotify destroy,
     void* user_data);
 
-guint
+void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     char* ifname,
     guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data);
+    guint32 is_flight_mode_on);
 
-guint
+void
 mtk_radio_ext_set_wifi_ip_address(
     MtkRadioExt* self,
     const char* iface,
@@ -121,10 +118,7 @@ mtk_radio_ext_set_wifi_ip_address(
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
     guint32 dns_count,
-    const char* dns_servers,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data);
+    const char* dns_servers);
 
 guint
 mtk_radio_ext_hangup_all(
@@ -142,6 +136,11 @@ mtk_radio_ext_send_ims_sms_ex(
     MtkRadioExtSmsResultFunc complete,
     GDestroyNotify destroy,
     void* user_data);
+
+void
+mtk_radio_ext_remove_handler(
+    MtkRadioExt* self,
+    gulong id);
 
 gulong
 mtk_radio_ext_add_ims_reg_status_handler(

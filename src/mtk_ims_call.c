@@ -44,6 +44,7 @@ typedef struct mtk_ims_call {
     RadioClient* ims_aosp_client;
     GPtrArray* calls;
     GHashTable* requests; /* id => MtkImsCallResultRequest */
+    gulong call_info_id;
     guint last_id;
 } MtkImsCall;
 
@@ -560,7 +561,7 @@ mtk_ims_call_new(
         /* get_calls() hands out pdata, which has to be NULL terminated */
         self->calls = g_ptr_array_new_null_terminated(0, g_free, TRUE);
 
-        mtk_radio_ext_add_call_info_handler(radio_ext,
+        self->call_info_id = mtk_radio_ext_add_call_info_handler(radio_ext,
                 mtk_ims_call_handle_call_info, self);
 
         return BINDER_EXT_CALL(self);
@@ -579,10 +580,11 @@ mtk_ims_call_finalize(
 {
     MtkImsCall* self = THIS(object);
 
+    mtk_radio_ext_remove_handler(self->radio_ext, self->call_info_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
-    gutil_ptrv_free((void**)self->calls);
+    g_ptr_array_unref(self->calls);
     g_hash_table_unref(self->requests);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }

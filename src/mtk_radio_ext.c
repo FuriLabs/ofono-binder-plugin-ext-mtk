@@ -35,6 +35,9 @@
 #include <gutil_log.h>
 #include <gutil_macros.h>
 
+/* Long enough for an SMS to go out over a slow IMS connection */
+#define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+
 typedef GObjectClass MtkRadioExtClass;
 
 
@@ -73,10 +76,12 @@ typedef void (*MtkRadioExtRequestHandlerFunc)(
 struct mtk_radio_ext_request {
     guint id;  /* request id */
     gulong tx; /* binder transaction id */
+    guint timeout_id;
     MtkRadioExt* radio;
     gint32 response_code;
     MTK_AIDL_INTERFACE aidl_iface;
     MtkRadioExtRequestHandlerFunc handle_response;
+    void (*fail)(MtkRadioExtRequest* req);
     void (*free)(MtkRadioExtRequest* req);
     GDestroyNotify destroy;
     void* user_data;
@@ -585,6 +590,59 @@ mtk_radio_ext_sms_result_response(
 
 static
 void
+mtk_radio_ext_result_fail(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExtResultRequest* result_req = (MtkRadioExtResultRequest*)req;
+
+    if (result_req->complete) {
+        result_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE,
+            req->user_data);
+    }
+}
+
+static
+void
+mtk_radio_ext_sms_result_fail(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
+
+    if (sms_req->complete) {
+        sms_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE, 0,
+            req->user_data);
+    }
+}
+
+/* Completes the request with an error, this frees it */
+static
+void
+mtk_radio_ext_request_abort(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExt* self = g_object_ref(req->radio);
+    const guint id = req->id;
+
+    req->fail(req);
+    g_hash_table_remove(self->requests, KEY(id));
+    g_object_unref(self);
+}
+
+static
+gboolean
+mtk_radio_ext_request_timeout(
+    gpointer user_data)
+{
+    MtkRadioExtRequest* req = user_data;
+
+    ofono_warn("%s: no response to request %u", req->radio->slot, req->id);
+    req->timeout_id = 0;
+    mtk_radio_ext_request_abort(req);
+    return G_SOURCE_REMOVE;
+}
+
+static
+void
 mtk_radio_ext_request_default_free(
     MtkRadioExtRequest* req)
 {
@@ -601,6 +659,9 @@ mtk_radio_ext_request_destroy(
 {
     MtkRadioExtRequest* req = user_data;
 
+    if (req->timeout_id) {
+        g_source_remove(req->timeout_id);
+    }
     gbinder_client_cancel(req->radio->client, req->tx);
     if (req->radio->voice_client) {
         gbinder_client_cancel(req->radio->voice_client, req->tx);
@@ -614,6 +675,7 @@ mtk_radio_ext_request_alloc(
     MtkRadioExt* self,
     gint32 resp,
     MtkRadioExtRequestHandlerFunc handler,
+    void (*fail)(MtkRadioExtRequest* req),
     GDestroyNotify destroy,
     void* user_data,
     gsize size)
@@ -623,10 +685,13 @@ mtk_radio_ext_request_alloc(
     req->radio = self;
     req->response_code = resp;
     req->handle_response = handler;
+    req->fail = fail;
     req->id = mtk_radio_ext_new_req_id();
     req->free = mtk_radio_ext_request_default_free;
     req->destroy = destroy;
     req->user_data = user_data;
+    req->timeout_id = g_timeout_add_seconds(MTK_RADIO_REQUEST_TIMEOUT_SEC,
+        mtk_radio_ext_request_timeout, req);
     g_hash_table_insert(self->requests, KEY(req->id), req);
     return req;
 }
@@ -642,7 +707,8 @@ mtk_radio_ext_result_request_new(
 {
     MtkRadioExtResultRequest* req =
         (MtkRadioExtResultRequest*)mtk_radio_ext_request_alloc(self, resp,
-            mtk_radio_ext_result_response, destroy, user_data,
+            mtk_radio_ext_result_response, mtk_radio_ext_result_fail,
+            destroy, user_data,
             sizeof(MtkRadioExtResultRequest));
 
     req->complete = complete;
@@ -660,7 +726,8 @@ mtk_radio_ext_sms_result_request_new(
 {
     MtkRadioExtSmsResultRequest* req =
         (MtkRadioExtSmsResultRequest*)mtk_radio_ext_request_alloc(self, resp,
-            mtk_radio_ext_sms_result_response, destroy, user_data,
+            mtk_radio_ext_sms_result_response, mtk_radio_ext_sms_result_fail,
+            destroy, user_data,
             sizeof(MtkRadioExtSmsResultRequest));
 
     req->complete = complete;
@@ -675,7 +742,14 @@ mtk_radio_ext_request_sent(
     int status,
     void* user_data)
 {
-    ((MtkRadioExtRequest*)user_data)->tx = 0;
+    MtkRadioExtRequest* req = user_data;
+
+    req->tx = 0;
+    if (status != GBINDER_STATUS_OK) {
+        DBG("%s: request %u failed to send: %d", req->radio->slot, req->id,
+            status);
+        mtk_radio_ext_request_abort(req);
+    }
 }
 
 static
@@ -770,9 +844,51 @@ mtk_radio_ext_result_request_submit(
             /* Success */
             return serial;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(serial));
     }
     return 0;
+}
+
+/* For requests whose response goes to an interface we don't listen on */
+static
+void
+mtk_radio_ext_send_untracked(
+    MtkRadioExt* self,
+    MTK_RADIO_REQ req_id,
+    MtkRadioExtArgWriteFunc write_args,
+    ...)
+{
+    if (G_LIKELY(self)) {
+        const gint32 req_code = mtk_radio_ext_req_code_for(self, req_id);
+        const MTK_AIDL_INTERFACE aidl_iface =
+            mtk_radio_ext_aidl_iface_for_req(self, req_id, req_code);
+        const guint serial = mtk_radio_ext_new_req_id();
+        GBinderClient* client = self->client;
+        GBinderLocalRequest* args;
+        GBinderWriter writer;
+        va_list va;
+
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+            aidl_iface == MTK_AIDL_VOICE && self->voice_client) {
+            client = self->voice_client;
+        }
+        args = gbinder_client_new_request2(client, req_code);
+        gbinder_local_request_init_writer(args, &writer);
+        gbinder_writer_append_int32(&writer, serial);
+        va_start(va, write_args);
+        write_args(&writer, va);
+        va_end(va);
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+            self->iface && self->iface->client_id >= 0) {
+            gbinder_writer_append_int32(&writer, self->iface->client_id);
+        }
+        mtk_radio_ext_call(self, req_code, serial, aidl_iface, args,
+            NULL, NULL, NULL);
+        gbinder_local_request_unref(args);
+    }
 }
 
 static
@@ -1005,26 +1121,20 @@ mtk_radio_ext_set_ims_cfg(
         viwifi_enable, sms_enable, eims_enable);
 }
 
-guint
+void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     char* ifname,
     guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data)
+    guint32 is_flight_mode_on)
 {
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_WIFI_ENABLED),
-        0, // setWifiEnabledResponse is in IMtkRadioExResponse which we do not subscribe to (we don't really need to either), give a dummy value for now
+    /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
         self->iface->set_wifi_enabled_args,
-        complete, destroy, user_data,
         ifname, is_wifi_enabled, is_flight_mode_on);
 }
 
-guint
+void
 mtk_radio_ext_set_wifi_ip_address(
     MtkRadioExt* self,
     const char* iface,
@@ -1032,10 +1142,7 @@ mtk_radio_ext_set_wifi_ip_address(
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
     guint32 dns_count,
-    const char* dns_servers,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data)
+    const char* dns_servers)
 {
     char ipv4_prefix_len_str[16];
     char dns_count_str[16];
@@ -1043,12 +1150,9 @@ mtk_radio_ext_set_wifi_ip_address(
     snprintf(ipv4_prefix_len_str, sizeof(ipv4_prefix_len_str), "%u", ipv4_prefix_len);
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
-        mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS),
-        0, // sendWifiIpAddressResponse is in IMtkRadioExResponse which we do not subscribe to, give a dummy value for now
+    /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
-        complete, destroy, user_data,
         iface, ipv4_addr, ipv4_prefix_len_str,
         ipv4_gateway, dns_count_str, dns_servers);
 }
@@ -1138,9 +1242,22 @@ mtk_radio_ext_send_ims_sms_ex(
             /* Success */
             return req_id;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(req_id));
     }
     return 0;
+}
+
+void
+mtk_radio_ext_remove_handler(
+    MtkRadioExt* self,
+    gulong id)
+{
+    if (G_LIKELY(self) && G_LIKELY(id)) {
+        g_signal_handler_disconnect(self, id);
+    }
 }
 
 gulong
@@ -1185,20 +1302,27 @@ mtk_radio_ext_finalize(
     MtkRadioExt* self = THIS(object);
 
     dbus_ext_cleanup(self);
-    gbinder_local_object_unref(self->ims_response);
-    gbinder_local_object_unref(self->ims_indication);
-    gbinder_local_object_unref(self->mtk_response);
-    gbinder_local_object_unref(self->mtk_indication);
-    gbinder_local_object_unref(self->atci_response);
-    gbinder_local_object_unref(self->atci_indication);
-    gbinder_local_object_unref(self->voice_response);
-    gbinder_local_object_unref(self->voice_indication);
+
+    /* Pending requests need the clients to cancel their transactions */
+    g_hash_table_destroy(self->requests);
+
+    /*
+     * The RIL may call our callback objects after we're gone: dropping
+     * them takes their handler away.
+     */
+    gbinder_local_object_drop(self->ims_response);
+    gbinder_local_object_drop(self->ims_indication);
+    gbinder_local_object_drop(self->mtk_response);
+    gbinder_local_object_drop(self->mtk_indication);
+    gbinder_local_object_drop(self->atci_response);
+    gbinder_local_object_drop(self->atci_indication);
+    gbinder_local_object_drop(self->voice_response);
+    gbinder_local_object_drop(self->voice_indication);
     gbinder_client_unref(self->client);
     gbinder_client_unref(self->voice_client);
     gbinder_remote_object_unref(self->remote);
     gbinder_remote_object_unref(self->voice_remote);
     gutil_idle_pool_unref(self->pool);
-    g_hash_table_destroy(self->requests);
     g_free(self->slot);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
