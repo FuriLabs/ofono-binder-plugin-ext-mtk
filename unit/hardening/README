@@ -1,0 +1,47 @@
+Hardening harness
+=================
+
+Two scripts on top of the unit tests, for the checks "make -C unit test"
+alone doesn't do. Both work for a native build and for a cross build
+tested on the build host through a sysroot. The dependencies come from
+pkg-config, including libofonobinderpluginext; stubs/ stands in for the
+libhybris header on hosts that don't have it.
+
+run - runtime checkers
+----------------------
+
+    unit/hardening/run [-c compiler]... [asan|tsan|valgrind]...
+
+Rebuilds the unit tests from clean for each checker and runs them with:
+
+  asan       AddressSanitizer + UndefinedBehaviorSanitizer, any report
+             is fatal, leaks included
+  tsan       ThreadSanitizer, with ASLR off as TSan needs
+  valgrind   memcheck; fails on any error or definite leak
+
+Pass -c once per compiler (GCC and Clang find different things). Logs go
+to unit/hardening/logs. For a cross build, run through the sysroot's
+loader:
+
+    PKG_CONFIG_SYSROOT_DIR=$SYSROOT \
+    PKG_CONFIG_LIBDIR=$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig \
+    TEST_RUNNER="$SYSROOT/usr/lib/ld-linux-x86-64.so.2 --library-path $SYSROOT/usr/lib" \
+    unit/hardening/run -c "x86_64-linux-gcc --sysroot=$SYSROOT" \
+        -c "clang --target=x86_64-linux-gnu --sysroot=$SYSROOT"
+
+static-analysis - analyzers and warnings on every target
+--------------------------------------------------------
+
+    unit/hardening/static-analysis [-c name=compiler]... [-u]
+
+Runs gcc -fanalyzer (-O0 and -O2), clang --analyze with the alpha
+checkers, clang-tidy, cppcheck (exhaustive), flawfinder and sparse over
+src/, and compiles everything with each -c compiler using -Wall -Wextra
+-Wshadow -Wformat=2 -Wcast-align -Wpointer-arith -Wvla. Build with GCC
+and Clang for armv7, aarch64 and x86-64.
+
+Findings are compared, without line numbers, with
+static-analysis.baseline, where every accepted finding carries the
+reason it was accepted. Anything new fails the run. -u regenerates the
+baseline, keeping the existing reasons and marking new entries "TODO":
+review those, fix what's real and explain the rest before committing.
