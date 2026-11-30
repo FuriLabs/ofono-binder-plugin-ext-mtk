@@ -37,6 +37,14 @@ typedef void (*MtkRadioExtSmsWriterFunc)(
     const unsigned char* tpdu,
     int tpdu_len);
 
+/* The values of an MWI indication, NULL if they aren't there */
+typedef char** (*MtkRadioExtReadStringsFunc)(
+    GBinderReader* reader);
+
+typedef gint32* (*MtkRadioExtReadIntsFunc)(
+    GBinderReader* reader,
+    guint* count);
+
 typedef gboolean (*MtkRadioExtReadResponseInfoFunc)(
     GBinderReader* reader,
     RadioResponseInfo* out);
@@ -79,6 +87,8 @@ struct mtk_radio_ext_iface {
     const char* mtk_indication_iface;
     const char* atci_response_iface;
     const char* atci_indication_iface;
+    const char* mwi_response_iface;
+    const char* mwi_indication_iface;
     const char* voice_iface;
     const char* voice_response_iface;
     const char* voice_indication_iface;
@@ -87,6 +97,7 @@ struct mtk_radio_ext_iface {
     gint32 resp_codes[IMS_RADIO_RESP_COUNT];
     gint32 ind_codes[IMS_RADIO_IND_COUNT];
     gint32 mtk_resp_codes[MTK_RADIO_RESP_COUNT];
+    gint32 mwi_ind_codes[MTK_RADIO_MWI_IND_COUNT];
 
     gint32 voice_req_codes[MTK_RADIO_VOICE_REQ_COUNT];
     gint32 voice_resp_codes[MTK_RADIO_VOICE_RESP_COUNT];
@@ -108,6 +119,10 @@ struct mtk_radio_ext_iface {
     MtkRadioExtSmsWriterFunc sms_ims_message;
     MtkRadioExtArgWriteFunc set_wifi_enabled_args;
     MtkRadioExtArgWriteFunc set_wifi_ip_address_args;
+    /* (const char* const* strings, guint count), a vec<string> or String[] */
+    MtkRadioExtArgWriteFunc strings_args;
+    MtkRadioExtReadStringsFunc read_strings;
+    MtkRadioExtReadIntsFunc read_ints;
 
     gboolean (*initialize)(
         MtkRadioExt* self,

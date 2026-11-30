@@ -65,6 +65,8 @@ enum mtk_radio_ext_signal {
     SIGNAL_CALL_INFO,
     SIGNAL_SMS_STATUS_REPORT,
     SIGNAL_NEW_SMS,
+    SIGNAL_LOCATION_REQUEST,
+    SIGNAL_RSSI_THRESHOLDS,
     SIGNAL_COUNT
 };
 
@@ -73,6 +75,8 @@ enum mtk_radio_ext_signal {
 #define SIGNAL_CALL_INFO_NAME                     "mtk-radio-ext-call-info"
 #define SIGNAL_SMS_STATUS_REPORT_NAME             "mtk-radio-ext-sms-status-report"
 #define SIGNAL_NEW_SMS_NAME                       "mtk-radio-ext-new-sms"
+#define SIGNAL_LOCATION_REQUEST_NAME              "mtk-radio-ext-location-request"
+#define SIGNAL_RSSI_THRESHOLDS_NAME               "mtk-radio-ext-rssi-thresholds"
 
 static guint mtk_radio_ext_signals[SIGNAL_COUNT] = { 0 };
 
@@ -553,6 +557,181 @@ mtk_radio_ext_indication(
     }
     g_object_unref(self);
     return NULL;
+}
+
+/*==========================================================================*
+ * Wi-Fi calling (MWI), over HIDL 3.0 and AIDL
+ *==========================================================================*/
+
+typedef struct mtk_radio_ext_mwi_ind {
+    const char* name;
+    gboolean strings;   /* or else ints */
+} MtkRadioExtMwiInd;
+
+static const MtkRadioExtMwiInd mtk_radio_ext_mwi_inds[] = {
+#define MWI_IND_(name, NAME, strings) \
+    [MTK_RADIO_MWI_IND_##NAME] = { #name, strings },
+    MTK_RADIO_MWI_INDICATION(MWI_IND_)
+#undef MWI_IND_
+};
+
+G_STATIC_ASSERT(G_N_ELEMENTS(mtk_radio_ext_mwi_inds) ==
+    MTK_RADIO_MWI_IND_COUNT);
+
+static
+void
+mtk_radio_ext_mwi_strings(
+    MtkRadioExt* self,
+    MTK_RADIO_MWI_IND id,
+    char** strv)
+{
+    const guint n = strv ? g_strv_length(strv) : 0;
+    char* text = strv ? g_strjoinv(", ", strv) : NULL;
+
+    DBG("%s: %s [%s]", self->slot, mtk_radio_ext_mwi_inds[id].name,
+        text ? text : "");
+    g_free(text);
+
+    /* The account id and broadcast flag come first, the answer repeats them */
+    if (id == MTK_RADIO_MWI_IND_ON_LOCATION_REQUEST) {
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_LOCATION_REQUEST], 0,
+            n > 0 ? strv[0] : "0", n > 1 ? strv[1] : "0");
+    }
+}
+
+static
+void
+mtk_radio_ext_mwi_ints(
+    MtkRadioExt* self,
+    MTK_RADIO_MWI_IND id,
+    const gint32* values,
+    guint count)
+{
+    GString* buf = g_string_new(NULL);
+    guint i;
+
+    for (i = 0; i < count; i++) {
+        g_string_append_printf(buf, i ? ", %d" : "%d", values[i]);
+    }
+    DBG("%s: %s [%s]", self->slot, mtk_radio_ext_mwi_inds[id].name,
+        buf->str);
+    g_string_free(buf, TRUE);
+
+    /* Report flag, level count, then the levels. Extra values are ignored. */
+    if (id == MTK_RADIO_MWI_IND_ON_WIFI_MONITORING_THRESHOULD_CHANGED) {
+        if (count >= 2 && values[1] >= 0 && (guint)values[1] <= count - 2) {
+            g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_RSSI_THRESHOLDS],
+                0, values[0] != 0, values + 2, (guint)values[1]);
+        } else {
+            DBG("%s: thresholds make no sense", self->slot);
+        }
+    }
+}
+
+static
+GBinderLocalReply*
+mtk_radio_ext_mwi_indication(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    MtkRadioExt* self = THIS(user_data);
+    const MTK_AIDL_INTERFACE aidl_iface =
+        (self->iface_type == MTK_RADIO_IFACE_AIDL) ? MTK_AIDL_IMS :
+        MTK_AIDL_NONE;
+    GBinderReader reader;
+    guint type = RADIO_IND_UNSOLICITED;
+    int id;
+
+    for (id = 0; id < MTK_RADIO_MWI_IND_COUNT &&
+        self->iface->mwi_ind_codes[id] != (gint32)code; id++);
+
+    gbinder_remote_request_init_reader(req, &reader);
+    mtk_radio_ext_dump_data(&reader);
+    if (id == MTK_RADIO_MWI_IND_COUNT ||
+        !gbinder_reader_read_uint32(&reader, &type)) {
+        DBG("%s: unexpected MWI indication %u", self->slot, code);
+        *status = GBINDER_STATUS_FAILED;
+        return NULL;
+    }
+
+    g_object_ref(self);
+    if (mtk_radio_ext_mwi_inds[id].strings) {
+        char** strv = self->iface->read_strings(&reader);
+
+        if (strv) {
+            mtk_radio_ext_mwi_strings(self, id, strv);
+        } else {
+            DBG("%s: failed to decode MWI indication %u", self->slot, code);
+        }
+        g_strfreev(strv);
+    } else {
+        guint count = 0;
+        gint32* values = self->iface->read_ints(&reader, &count);
+
+        if (values) {
+            mtk_radio_ext_mwi_ints(self, id, values, count);
+        } else {
+            DBG("%s: failed to decode MWI indication %u", self->slot, code);
+        }
+        g_free(values);
+    }
+    if (type == RADIO_IND_ACK_EXP) {
+        mtk_radio_ext_ack(self, aidl_iface);
+    }
+    g_object_unref(self);
+    return NULL;
+}
+
+/*
+ * setResponseFunctionsMwi: without it the modem can't ask for our
+ * location and the RIL has nowhere to send MWI responses.
+ */
+void
+mtk_radio_ext_init_mwi(
+    MtkRadioExt* self,
+    GBinderServiceManager* sm)
+{
+    const gint32 code = mtk_radio_ext_req_code_for(self,
+        MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI);
+    const MTK_AIDL_INTERFACE aidl_iface =
+        (self->iface_type == MTK_RADIO_IFACE_AIDL) ? MTK_AIDL_IMS :
+        MTK_AIDL_NONE;
+    GBinderLocalRequest* req;
+    GBinderWriter writer;
+    int status = 0;
+
+    if (code < 0 || !self->iface->mwi_response_iface ||
+        !self->iface->mwi_indication_iface) {
+        DBG("%s: no Wi-Fi calling (MWI) interface", self->slot);
+        return;
+    }
+
+    self->mwi_response = gbinder_servicemanager_new_local_object(sm,
+        self->iface->mwi_response_iface, mtk_radio_ext_response, self);
+    self->mwi_indication = gbinder_servicemanager_new_local_object(sm,
+        self->iface->mwi_indication_iface, mtk_radio_ext_mwi_indication,
+        self);
+    if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
+        gbinder_local_object_set_stability(self->mwi_response,
+            GBINDER_STABILITY_VENDOR);
+        gbinder_local_object_set_stability(self->mwi_indication,
+            GBINDER_STABILITY_VENDOR);
+    }
+
+    req = gbinder_client_new_request2(self->client, code);
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_local_object(&writer, self->mwi_response);
+    gbinder_writer_append_local_object(&writer, self->mwi_indication);
+    mtk_radio_ext_log_req(self, aidl_iface, code, 0);
+    mtk_radio_ext_dump_request(req);
+    gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
+        self->client, code, req, &status));
+    DBG("%s: setResponseFunctionsMwi status %d", self->slot, status);
+    gbinder_local_request_unref(req);
 }
 
 GBinderLocalReply*
@@ -1227,14 +1406,20 @@ mtk_radio_ext_set_ims_cfg(
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on)
+    const char* ifname,
+    gboolean wifi_on)
 {
+    /*
+     * Not a flight mode flag: without WIFI_ENABLE_CAUSE_SEND_WIFI the RIL
+     * never tells the modem Wi-Fi is up. Airplane mode is left out.
+     */
+    const guint32 cause = WIFI_ENABLE_CAUSE_SEND_WIFI |
+        (wifi_on ? WIFI_ENABLE_CAUSE_WIFI_ON : 0);
+    const guint32 enabled = wifi_on ? 1 : 0;
+
     /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        self->iface->set_wifi_enabled_args,
-        ifname, is_wifi_enabled, is_flight_mode_on);
+        self->iface->set_wifi_enabled_args, ifname, enabled, cause);
 }
 
 void
@@ -1265,6 +1450,127 @@ mtk_radio_ext_set_wifi_ip_address(
         iface, ipv4_addr ? ipv4_addr : "", ipv4_prefix_len_str,
         ipv4_gateway ? ipv4_gateway : "", dns_count_str, dns);
     g_free(dns);
+}
+
+/* What the RIL takes for "the SNR is not known" (MtkRadioExImpl) */
+#define MTK_WIFI_SNR_UNKNOWN 60
+
+/* (guint count, gint32 values...), the same over HIDL and AIDL */
+static
+void
+mtk_radio_ext_ints_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const guint count = va_arg(va, guint);
+    guint i;
+
+    for (i = 0; i < count; i++) {
+        gbinder_writer_append_int32(args, va_arg(va, gint32));
+    }
+}
+
+void
+mtk_radio_ext_set_wifi_associated(
+    MtkRadioExt* self,
+    const char* ifname,
+    gboolean associated,
+    const char* ssid,
+    const char* bssid,
+    guint mtu,
+    const char* mac)
+{
+    char* hex = NULL;
+    char* ap = NULL;
+    char* ue;
+    char mtu_text[16];
+    const char* data[7];
+
+    if (G_UNLIKELY(!self)) {
+        return;
+    }
+
+    /*
+     * As MediaTek's client fills it: ifname, associated, hex SSID, BSSID,
+     * MTU, our MAC, connection state (1: connected). MACs in lower case.
+     */
+    ue = mac ? g_ascii_strdown(mac, -1) : NULL;
+    if (associated) {
+        GString* buf = g_string_new(NULL);
+        const char* p;
+
+        for (p = ssid ? ssid : ""; *p; p++) {
+            g_string_append_printf(buf, "%02x", (guint8)*p);
+        }
+        hex = g_string_free(buf, FALSE);
+        ap = bssid ? g_ascii_strdown(bssid, -1) : NULL;
+        snprintf(mtu_text, sizeof(mtu_text), "%u", mtu);
+    } else {
+        snprintf(mtu_text, sizeof(mtu_text), "0");
+    }
+
+    data[0] = ifname ? ifname : "";
+    data[1] = associated ? "1" : "0";
+    data[2] = hex ? hex : "";
+    data[3] = ap ? ap : "";
+    data[4] = mtu_text;
+    data[5] = ue ? ue : "";
+    data[6] = associated ? "1" : "0";
+
+    DBG("%s %s ssid %s ap %s mtu %s mac %s", data[0], associated ?
+        "associated" : "not associated", data[2], data[3], data[4], data[5]);
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ASSOCIATED,
+        self->iface->strings_args, data, (guint)G_N_ELEMENTS(data));
+    g_free(hex);
+    g_free(ap);
+    g_free(ue);
+}
+
+void
+mtk_radio_ext_set_wifi_signal_level(
+    MtkRadioExt* self,
+    gint32 rssi)
+{
+    /*
+     * The RSSI and an unknown SNR: the RIL sends 60 as "unknow", while 0
+     * would be a real, hopeless SNR.
+     */
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL,
+        mtk_radio_ext_ints_args, 2u, rssi, (gint32)MTK_WIFI_SNR_UNKNOWN);
+}
+
+void
+mtk_radio_ext_set_wfc_profile(
+    MtkRadioExt* self,
+    guint preference)
+{
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WFC_PROFILE,
+        mtk_radio_ext_ints_args, 1u, (gint32)preference);
+}
+
+void
+mtk_radio_ext_set_location_info(
+    MtkRadioExt* self,
+    const char* account_id,
+    const char* broadcast_flag,
+    const char* country)
+{
+    /*
+     * accountId, broadcastFlag, latitude, longitude, accuracy, method,
+     * city, state, zip, countryCode, ueWlanMac, confidence, altitude, and
+     * the major, minor and vertical axis accuracies
+     */
+    const char* info[MTK_LOCATION_INFO_COUNT] = {
+        account_id ? account_id : "0", broadcast_flag ? broadcast_flag : "0",
+        "0.0", "0.0", "0.0", "", "", "", "", country ? country : "", "", "0",
+        "0.0", "0.0", "0.0", "0.0"
+    };
+
+    if (G_LIKELY(self)) {
+        DBG("%s: country %s", self->slot, info[9]);
+        mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_LOCATION_INFO,
+            self->iface->strings_args, info, (guint)G_N_ELEMENTS(info));
+    }
 }
 
 static
@@ -1447,6 +1753,26 @@ mtk_radio_ext_add_call_info_handler(
         SIGNAL_CALL_INFO_NAME, G_CALLBACK(handler), user_data) : 0;
 }
 
+gulong
+mtk_radio_ext_add_location_request_handler(
+    MtkRadioExt* self,
+    MtkRadioExtLocationRequestFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_LOCATION_REQUEST_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
+gulong
+mtk_radio_ext_add_rssi_thresholds_handler(
+    MtkRadioExt* self,
+    MtkRadioExtRssiThresholdsFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_RSSI_THRESHOLDS_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
 /*==========================================================================*
  * Internals
  *==========================================================================*/
@@ -1473,6 +1799,8 @@ mtk_radio_ext_finalize(
     gbinder_local_object_drop(self->mtk_indication);
     gbinder_local_object_drop(self->atci_response);
     gbinder_local_object_drop(self->atci_indication);
+    gbinder_local_object_drop(self->mwi_response);
+    gbinder_local_object_drop(self->mwi_indication);
     gbinder_local_object_drop(self->voice_response);
     gbinder_local_object_drop(self->voice_indication);
     gbinder_client_unref(self->client);
@@ -1521,6 +1849,14 @@ mtk_radio_ext_class_init(
         g_signal_new(SIGNAL_NEW_SMS_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             2, G_TYPE_POINTER, G_TYPE_UINT);
+    mtk_radio_ext_signals[SIGNAL_LOCATION_REQUEST] =
+        g_signal_new(SIGNAL_LOCATION_REQUEST_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            2, G_TYPE_STRING, G_TYPE_STRING);
+    mtk_radio_ext_signals[SIGNAL_RSSI_THRESHOLDS] =
+        g_signal_new(SIGNAL_RSSI_THRESHOLDS_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            3, G_TYPE_BOOLEAN, G_TYPE_POINTER, G_TYPE_UINT);
 }
 
 /*
