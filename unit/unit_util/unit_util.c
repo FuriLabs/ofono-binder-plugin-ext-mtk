@@ -85,7 +85,15 @@ test_modem_path(void)
     g_assert(!mtk_util_modem_path("imsSlot"));
     g_assert(!mtk_util_modem_path("imsSlot0"));
     g_assert(!mtk_util_modem_path("imsSlotx"));
-    g_assert(!mtk_util_modem_path("slot1"));
+
+    /* AIDL names its slots slotN */
+    path = mtk_util_modem_path("slot2");
+    g_assert_cmpstr(path, == ,"/ril_1");
+    g_free(path);
+    g_assert(!mtk_util_modem_path("slot0"));
+    g_assert(!mtk_util_modem_path("slot"));
+    g_assert(!mtk_util_modem_path("Slot1"));
+    g_assert(!mtk_util_modem_path("slot1x"));
 }
 
 static
@@ -167,6 +175,20 @@ test_status_report_ref(void)
     g_assert_cmpuint(ref, == ,7);
 }
 
+static
+void
+test_emergency_number(void)
+{
+    g_assert(mtk_util_is_emergency_number("112"));
+    g_assert(mtk_util_is_emergency_number("911"));
+    g_assert(mtk_util_is_emergency_number("08"));
+    g_assert(!mtk_util_is_emergency_number("1120"));
+    g_assert(!mtk_util_is_emergency_number("+31112"));
+    g_assert(!mtk_util_is_emergency_number("11"));
+    g_assert(!mtk_util_is_emergency_number(""));
+    g_assert(!mtk_util_is_emergency_number(NULL));
+}
+
 int
 main(
     int argc,
@@ -181,5 +203,6 @@ main(
     g_test_add_func("/util/at_text", test_at_text);
     g_test_add_func("/util/dns", test_dns);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
+    g_test_add_func("/util/emergency_number", test_emergency_number);
     return g_test_run();
 }
