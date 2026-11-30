@@ -51,6 +51,25 @@ typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
     int capability,
     void* user_data);
 
+/* A call joined (added) or left the conference conf_id */
+typedef void (*MtkRadioExtEconfFunc)(
+    MtkRadioExt* radio,
+    guint conf_id,
+    guint call_id,
+    gboolean added,
+    void* user_data);
+
+/*
+ * From imsConferenceInfoIndication, by user_addr, both NULL terminated:
+ * the parties still in the conference, and those it says have left.
+ * Some servers just leave a party out once it's gone.
+ */
+typedef void (*MtkRadioExtConfInfoFunc)(
+    MtkRadioExt* radio,
+    const char* const* parties,
+    const char* const* gone,
+    void* user_data);
+
 typedef void (*MtkRadioExtSmsReportFunc)(
     MtkRadioExt* radio,
     const void* pdu,
@@ -258,6 +277,18 @@ gulong
 mtk_radio_ext_add_ims_registration_info_handler(
     MtkRadioExt* self,
     MtkRadioExtImsRegistrationInfoFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_conf_info_handler(
+    MtkRadioExt* self,
+    MtkRadioExtConfInfoFunc handler,
     void* user_data);
 
 gulong
