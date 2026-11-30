@@ -51,12 +51,14 @@
 #include <binder_ext_ims_impl.h>
 
 #include <ofono/log.h>
+#include <ofono/modem.h>
 #include <ofono/netreg.h>
 #include <ofono/sim.h>
 #include <ofono/watch.h>
 #include <gbinder.h>
 
 #include <gutil_macros.h>
+#include <gutil_misc.h>
 
 #include <hybris/properties/properties.h>
 
@@ -71,6 +73,9 @@
 
 #define MTK_IMS_MAX_THRESHOLDS (8)
 
+/* MediaTek's switch for Wi-Fi calling in airplane mode */
+#define MTK_IMS_WFC_ENABLE_PROP "persist.vendor.mtk.wfc.enable"
+
 typedef GObjectClass MtkImsClass;
 typedef struct mtk_ims {
     GObject parent;
@@ -84,6 +89,8 @@ typedef struct mtk_ims {
     gulong location_id;
     gulong thresholds_id;
     struct ofono_watch* watch;
+    gulong online_id;
+    gboolean wifi_enabled; /* what the modem was last told */
     guint wfc_preference;
     /* What the modem was last told of the access point */
     gboolean associated;
@@ -359,6 +366,57 @@ mtk_ims_rssi_thresholds(
     }
 }
 
+/*
+ * Offline, the radio is off: Wi-Fi calling goes on in airplane mode, as
+ * MediaTek's WifiPdnHandler has it, when persist.vendor.mtk.wfc.enable is
+ * 1 or more and no emergency call is up.
+ */
+static
+gboolean
+mtk_ims_wfc_in_apm(
+    MtkIms* self)
+{
+    struct ofono_watch* watch = self->watch;
+
+    if (watch && watch->modem && !watch->online &&
+        !ofono_modem_get_emergency_mode(watch->modem)) {
+        char value[PROP_VALUE_MAX];
+        int n;
+
+        /* As SystemProperties.getInt(key, 0) >= 1: anything else is 0 */
+        property_get(MTK_IMS_WFC_ENABLE_PROP, value, "0");
+        return gutil_parse_int(value, 10, &n) && n >= 1;
+    }
+    return FALSE;
+}
+
+static
+void
+mtk_ims_send_wifi_enabled(
+    MtkIms* self)
+{
+    const gboolean wfc_in_apm = mtk_ims_wfc_in_apm(self);
+
+    DBG("%s: Wi-Fi %d, Wi-Fi calling in airplane mode %d", self->slot,
+        self->wifi_enabled, wfc_in_apm);
+    mtk_radio_ext_set_wifi_enabled(self->radio_ext, self->ifname,
+        self->wifi_enabled, wfc_in_apm);
+}
+
+static
+void
+mtk_ims_online_changed(
+    struct ofono_watch* watch,
+    void* user_data)
+{
+    MtkIms* self = THIS(user_data);
+
+    /* Only once IMS has been set up */
+    if (self->ifname[0]) {
+        mtk_ims_send_wifi_enabled(self);
+    }
+}
+
 /* The country of the network we're on, or else of the SIM's */
 static
 char*
@@ -437,8 +495,8 @@ mtk_ims_set_registration(
             FEATURE_TYPE_VOICE_OVER_WIFI, NETWORK_TYPE_IWLAN, enabled, ISLAST_TRUE,
             NULL, NULL, NULL);
 
-        mtk_radio_ext_set_wifi_enabled(self->radio_ext, self->ifname,
-            enabled);
+        self->wifi_enabled = enabled;
+        mtk_ims_send_wifi_enabled(self);
         if (enabled && self->wfc_preference != WFC_PREFERENCE_NONE) {
             mtk_radio_ext_set_wfc_profile(self->radio_ext,
                 self->wfc_preference);
@@ -547,6 +605,10 @@ mtk_ims_new(
     self->wfc_preference = wfc_preference;
     /* For the country, which the modem asks for along with the location */
     self->watch = path ? ofono_watch_new(path) : NULL;
+    if (self->watch) {
+        self->online_id = ofono_watch_add_online_changed_handler(self->watch,
+            mtk_ims_online_changed, self);
+    }
     g_free(path);
 
     if (self->radio_ext) {
@@ -584,6 +646,7 @@ mtk_ims_finalize(
     mtk_radio_ext_remove_handler(self->radio_ext, self->thresholds_id);
     mtk_radio_ext_unref(self->radio_ext);
     if (self->watch) {
+        ofono_watch_remove_handler(self->watch, self->online_id);
         ofono_watch_unref(self->watch);
     }
     mtk_ims_forget_wifi(self);

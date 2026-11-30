@@ -1425,14 +1425,16 @@ void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     const char* ifname,
-    gboolean wifi_on)
+    gboolean wifi_on,
+    gboolean wfc_in_apm)
 {
     /*
-     * Not a flight mode flag: without WIFI_ENABLE_CAUSE_SEND_WIFI the RIL
-     * never tells the modem Wi-Fi is up. Airplane mode is left out.
+     * Without WIFI_ENABLE_CAUSE_SEND_WIFI the RIL never tells the modem
+     * Wi-Fi is up. SEND_APM goes along each time, as when MediaTek's
+     * WifiPdnHandler syncs airplane mode with the modem, so that APM_ON
+     * and WFC_IN_APM keep IMS up over Wi-Fi with the radio off.
      */
-    const guint32 cause = WIFI_ENABLE_CAUSE_SEND_WIFI |
-        (wifi_on ? WIFI_ENABLE_CAUSE_WIFI_ON : 0);
+    const guint32 cause = mtk_util_wifi_enable_cause(wifi_on, wfc_in_apm);
     const guint32 enabled = wifi_on ? 1 : 0;
 
     /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
