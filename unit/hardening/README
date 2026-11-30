@@ -16,7 +16,8 @@ Rebuilds the unit tests from clean for each checker and runs them with:
 
   asan       AddressSanitizer + UndefinedBehaviorSanitizer, any report
              is fatal, leaks included
-  tsan       ThreadSanitizer, with ASLR off as TSan needs
+  tsan       ThreadSanitizer, with ASLR off as TSan needs; the D-Bus units
+             are left out, as TSan can't see GLib's own locking in GDBus
   valgrind   memcheck; fails on any error or definite leak
 
 Pass -c once per compiler (GCC and Clang find different things). Logs go

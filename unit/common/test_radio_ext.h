@@ -26,9 +26,27 @@
 typedef struct test_radio_state {
     int refs;
     int handlers;
+    int reg_queries;
+    int handlers_at_query; /* how many were there to hear the answer */
     int hangup_all;
     int wifi_enabled;
+    gboolean last_wifi_on;
+    char last_wifi_ifname[16];
     int wifi_ip;
+    int wifi_associated;
+    gboolean last_associated;
+    char last_ssid[32];
+    char last_bssid[32];
+    guint last_mtu;
+    char last_mac[32];
+    int signal_levels;
+    gint32 last_rssi;
+    int wfc_profiles;
+    guint last_wfc;
+    int locations;
+    char last_account[8];
+    char last_flag[8];
+    char last_country[8];
     int cfg_feature;
     int set_enabled;
     int cancelled;
@@ -52,8 +70,12 @@ void test_radio_complete(int error, guint msg_ref);
 
 void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
+void test_radio_ims_registration_info(int register_state, int capability);
 void test_radio_sms_status_report(const void* pdu, guint len);
 void test_radio_new_sms(const void* pdu, guint len);
+void test_radio_location_request(const char* account, const char* flag);
+void test_radio_rssi_thresholds(gboolean enabled, const gint32* thresholds,
+    guint count);
 
 /* Fake RadioRequest */
 typedef struct test_request_state {
@@ -72,9 +94,17 @@ extern TestRequestState test_request;
 
 void test_request_complete(int tx_status, int error);
 
-/* Fake properties and NetworkManager */
+/* Fake properties, NetworkManager and ConnMan */
 extern const char* test_wifi_interface;
 extern int test_nm_initialized;
 extern int test_nm_freed;
+extern gboolean test_nm_found;
+extern int test_cm_created;
+extern int test_cm_live;
+
+/* Calls the live ConnMan watch's or NetworkManager backend's function */
+void test_cm_address(const char* addr);
+/* NULL ssid: connected to no access point */
+void test_cm_wifi(const char* ssid, const char* bssid, guint strength);
 
 #endif /* TEST_RADIO_EXT_H */

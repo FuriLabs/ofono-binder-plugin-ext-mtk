@@ -2,15 +2,13 @@
 
 .PHONY: clean all
 
+# SKIP_UNITS leaves some out, e.g. for a checker they can't run under
+UNITS = unit_util unit_ims unit_ims_call unit_ims_sms unit_cm_dbus unit_nm_dbus
+RUN_UNITS = $(filter-out $(SKIP_UNITS),$(UNITS))
+
 all:
 %:
-	@$(MAKE) -C unit_util $*
-	@$(MAKE) -C unit_ims $*
-	@$(MAKE) -C unit_ims_call $*
-	@$(MAKE) -C unit_ims_sms $*
+	@for u in $(RUN_UNITS); do $(MAKE) -C $$u $* || exit 1; done
 
 clean:
-	@$(MAKE) -C unit_util clean
-	@$(MAKE) -C unit_ims clean
-	@$(MAKE) -C unit_ims_call clean
-	@$(MAKE) -C unit_ims_sms clean
+	@for u in $(UNITS); do $(MAKE) -C $$u clean; done

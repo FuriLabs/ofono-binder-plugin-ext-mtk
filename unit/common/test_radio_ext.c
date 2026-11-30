@@ -32,6 +32,8 @@ static struct test_radio_handler {
     MtkRadioExtImsRegistrationInfoFunc reg_info;
     MtkRadioExtSmsReportFunc sms_report;
     MtkRadioExtSmsIncomingFunc new_sms;
+    MtkRadioExtLocationRequestFunc location;
+    MtkRadioExtRssiThresholdsFunc thresholds;
     void* user_data;
 } handlers[MAX_HANDLERS];
 
@@ -112,6 +114,21 @@ test_radio_ims_reg_status(
 }
 
 void
+test_radio_ims_registration_info(
+    int register_state,
+    int capability)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].reg_info) {
+            handlers[i].reg_info(RADIO, register_state, capability,
+                handlers[i].user_data);
+        }
+    }
+}
+
+void
 test_radio_sms_status_report(
     const void* pdu,
     guint len)
@@ -135,6 +152,36 @@ test_radio_new_sms(
     for (i = 0; i < MAX_HANDLERS; i++) {
         if (handlers[i].new_sms) {
             handlers[i].new_sms(RADIO, pdu, len, handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_location_request(
+    const char* account,
+    const char* flag)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].location) {
+            handlers[i].location(RADIO, account, flag, handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_rssi_thresholds(
+    gboolean enabled,
+    const gint32* thresholds,
+    guint count)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].thresholds) {
+            handlers[i].thresholds(RADIO, enabled, thresholds, count,
+                handlers[i].user_data);
         }
     }
 }
@@ -244,6 +291,30 @@ mtk_radio_ext_add_call_info_handler(
 }
 
 gulong
+mtk_radio_ext_add_location_request_handler(
+    MtkRadioExt* self,
+    MtkRadioExtLocationRequestFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->location = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_rssi_thresholds_handler(
+    MtkRadioExt* self,
+    MtkRadioExtRssiThresholdsFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->thresholds = handler;
+    return h->id;
+}
+
+gulong
 mtk_radio_ext_add_ims_reg_status_handler(
     MtkRadioExt* self,
     MtkRadioExtImsRegStatusFunc handler,
@@ -327,13 +398,23 @@ mtk_radio_ext_set_ims_cfg_feature_value(
 }
 
 void
+mtk_radio_ext_query_ims_registration(
+    MtkRadioExt* self)
+{
+    test_radio.reg_queries++;
+    test_radio.handlers_at_query = test_radio.handlers;
+}
+
+void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on)
+    const char* ifname,
+    gboolean wifi_on)
 {
     test_radio.wifi_enabled++;
+    test_radio.last_wifi_on = wifi_on;
+    g_strlcpy(test_radio.last_wifi_ifname, ifname,
+        sizeof(test_radio.last_wifi_ifname));
 }
 
 void
@@ -347,6 +428,69 @@ mtk_radio_ext_set_wifi_ip_address(
     const char* dns_servers)
 {
     test_radio.wifi_ip++;
+}
+
+static
+void
+test_radio_copy(
+    char* dest,
+    gsize size,
+    const char* src)
+{
+    g_strlcpy(dest, src ? src : "(null)", size);
+}
+
+void
+mtk_radio_ext_set_wifi_associated(
+    MtkRadioExt* self,
+    const char* ifname,
+    gboolean associated,
+    const char* ssid,
+    const char* bssid,
+    guint mtu,
+    const char* mac)
+{
+    test_radio.wifi_associated++;
+    test_radio.last_associated = associated;
+    test_radio_copy(test_radio.last_ssid, sizeof(test_radio.last_ssid), ssid);
+    test_radio_copy(test_radio.last_bssid, sizeof(test_radio.last_bssid),
+        bssid);
+    test_radio.last_mtu = mtu;
+    test_radio_copy(test_radio.last_mac, sizeof(test_radio.last_mac), mac);
+}
+
+void
+mtk_radio_ext_set_wifi_signal_level(
+    MtkRadioExt* self,
+    gint32 rssi)
+{
+    test_radio.signal_levels++;
+    test_radio.last_rssi = rssi;
+}
+
+void
+mtk_radio_ext_set_wfc_profile(
+    MtkRadioExt* self,
+    guint preference)
+{
+    test_radio.wfc_profiles++;
+    test_radio.last_wfc = preference;
+}
+
+void
+mtk_radio_ext_set_location_info(
+    MtkRadioExt* self,
+    const char* account_id,
+    const char* broadcast_flag,
+    const char* country)
+{
+    test_radio.locations++;
+    test_radio_copy(test_radio.last_account, sizeof(test_radio.last_account),
+        account_id);
+    test_radio_copy(test_radio.last_flag, sizeof(test_radio.last_flag),
+        broadcast_flag);
+    test_radio_copy(test_radio.last_country, sizeof(test_radio.last_country),
+        country);
 }
 
 guint

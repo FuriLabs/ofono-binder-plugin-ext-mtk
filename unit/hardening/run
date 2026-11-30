@@ -83,9 +83,12 @@ for c in "${CHECKS[@]}"; do
                 "$RUNNER" ASAN_OPTIONS=detect_leaks=1:abort_on_error=1
         done;;
     tsan)
+        # Skip the D-Bus units: TSan can't see the locking inside an
+        # uninstrumented GLib, so GDBus alone reports a race
         for cc in "${COMPILERS[@]}"; do
             check "tsan-$(cc_name "$cc")" "$cc" "$TSAN_FLAGS" \
-                "setarch $(uname -m) -R $RUNNER" TSAN_OPTIONS=halt_on_error=1
+                "setarch $(uname -m) -R $RUNNER" TSAN_OPTIONS=halt_on_error=1 \
+                "SKIP_UNITS=unit_cm_dbus unit_nm_dbus"
         done;;
     valgrind)
         check valgrind "${COMPILERS[0]}" "-O1 -g" "valgrind -q \
