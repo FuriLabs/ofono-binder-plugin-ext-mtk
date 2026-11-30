@@ -27,7 +27,28 @@
 #define MTK_RADIO_IMS_INDICATION_2_0  MTK_RADIO_IFACE_2_0("IImsRadioIndication")
 #define MTK_RADIO_MTK_RESPONSE_2_0    MTK_RADIO_IFACE_2_0("IMtkRadioExResponse")
 #define MTK_RADIO_MTK_INDICATION_2_0  MTK_RADIO_IFACE_2_0("IMtkRadioExIndication")
+#define MTK_RADIO_ATCI_RESPONSE_2_0   MTK_RADIO_IFACE_2_0("IAtciResponse")
+#define MTK_RADIO_ATCI_INDICATION_2_0 MTK_RADIO_IFACE_2_0("IAtciIndication")
 #define MTK_RADIO_MWI_RESPONSE_2_0    MTK_RADIO_IFACE_2_0("IMwiRadioResponse")
+#define MTK_RADIO_MWI_INDICATION_2_0  MTK_RADIO_IFACE_2_0("IMwiRadioIndication")
+
+/*
+ * IMwiRadioIndication codes, from the vendor's HIDL stubs: the same
+ * methods, codes and vec<int32>/vec<string> payloads as in 3.0.
+ * c(code, NAME)
+ */
+#define MTK_RADIO_MWI_IND_CODES_2_0(c) \
+    c(1, ON_WIFI_MONITORING_THRESHOULD_CHANGED) \
+    c(2, ON_WIFI_PDN_ACTIVATE) \
+    c(3, ON_WFC_PDN_ERROR) \
+    c(4, ON_PDN_HANDOVER) \
+    c(5, ON_WIFI_ROVEOUT) \
+    c(6, ON_LOCATION_REQUEST) \
+    c(7, ON_WFC_PDN_STATE_CHANGED) \
+    c(8, ON_NATT_KEEP_ALIVE_CHANGED) \
+    c(9, ON_WIFI_PING_REQUEST) \
+    c(10, ON_WIFI_PDN_OOS) \
+    c(11, ON_WIFI_LOCK)
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_MTK_CALL_2_0(c) \
@@ -38,6 +59,7 @@
 #define MTK_RADIO_EXT_IMS_CALL_2_0(c) \
     c(14, 7, setImsEnabled, SET_IMS_ENABLED) \
     c(27, 24, imsBearerStateConfirm, IMS_BEARER_STATE_CONFIRM) \
+    c(30, 29, setImsRegistrationReport, SET_IMS_REGISTRATION_REPORT) \
     c(16, 9, setImsCfg, SET_IMS_CFG) \
     c(19, 12, controlImsConferenceCallMember, \
         CONTROL_IMS_CONFERENCE_CALL_MEMBER) \
@@ -51,6 +73,15 @@ typedef enum mtk_radio_req_2_0 {
     MTK_RADIO_REQ_2_0_RESPONSE_ACKNOWLEDGEMENT_MTK = 1, /* responseAcknowledgementMtk */
     MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_MTK = 2, /* setResponseFunctionsMtk */
     MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_IMS = 3, /* setResponseFunctionsIms */
+    MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI = 134, /* setResponseFunctionsForAtci */
+    MTK_RADIO_REQ_2_0_SEND_ATCI_REQUEST = 135, /* sendAtciRequest */
+    MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_MWI = 4, /* setResponseFunctionsMwi */
+    MTK_RADIO_REQ_2_0_SET_WFC_PROFILE = 20, /* setWfcProfile */
+    /* Separate arguments, where 3.0 takes a vec<string> */
+    MTK_RADIO_REQ_2_0_SET_WIFI_ASSOCIATED = 142, /* setWifiAssociated */
+    MTK_RADIO_REQ_2_0_SET_WIFI_SIGNAL_LEVEL = 143, /* setWifiSignalLevel */
+    MTK_RADIO_REQ_2_0_SET_LOCATION_INFO = 147, /* setLocationInfo */
+    MTK_RADIO_REQ_2_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX = 101, /* acknowledgeLastIncomingGsmSmsEx */
 
 #define MTK_RADIO_REQ_(req, resp, name, NAME) MTK_RADIO_REQ_2_0_##NAME = req,
     MTK_RADIO_EXT_IMS_CALL_2_0(MTK_RADIO_REQ_)
