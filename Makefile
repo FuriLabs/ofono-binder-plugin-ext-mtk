@@ -5,6 +5,10 @@
 # Allow building against an oFono variant.
 OFONO_PKG ?= ofono
 
+# Upstream oFono keeps the slot manager and watch APIs in a separate
+# library, which the plugin then has to link itself.
+OFONO_EXT_PKG ?=
+
 #
 # Required packages
 #
@@ -12,7 +16,7 @@ OFONO_PKG ?= ofono
 # on all platforms.
 #
 
-LDPKGS = libofonobinderpluginext libgbinder-radio libgbinder libglibutil gobject-2.0 glib-2.0 libandroid-properties gio-2.0
+LDPKGS = $(OFONO_EXT_PKG) libofonobinderpluginext libgbinder-radio libgbinder libglibutil gobject-2.0 glib-2.0 libandroid-properties gio-2.0
 PKGS = $(OFONO_PKG) $(LDPKGS)
 
 #
@@ -41,9 +45,13 @@ SRC = \
   mtk_ims_call.c \
   mtk_ims_sms.c \
   mtk_radio_ext.c \
+  mtk_radio_ext_hidl.c \
+  mtk_radio_ext_aidl.c \
   mtk_plugin.c \
   mtk_slot.c \
+  mtk_util.c \
   nm_dbus.c \
+  cm_dbus.c \
   dbus_ext.c \
   binder_util.c
 
@@ -65,9 +73,10 @@ LD = $(CC)
 WARNINGS = -Wall
 BASE_FLAGS = -fPIC -fvisibility=hidden
 TRIPLET = $(shell $(CC) -dumpmachine)
-BINDER_PLUGIN_INCLUDE_PATH = /usr/include/$(TRIPLET)/ofonobinderpluginext/
+BINDER_PLUGIN_INCLUDE_PATH = $(wildcard /usr/include/$(TRIPLET)/ofonobinderpluginext/)
 FULL_CFLAGS = $(BASE_FLAGS) $(CFLAGS) $(DEFINES) $(WARNINGS) -MMD -MP \
-  $(shell pkg-config --cflags $(PKGS)) -I$(BINDER_PLUGIN_INCLUDE_PATH)
+  $(shell pkg-config --cflags $(PKGS)) \
+  $(addprefix -I,$(BINDER_PLUGIN_INCLUDE_PATH))
 FULL_LDFLAGS = $(BASE_FLAGS) $(LDFLAGS) -shared \
   $(shell pkg-config --libs $(LDPKGS))
 DEBUG_FLAGS = -g

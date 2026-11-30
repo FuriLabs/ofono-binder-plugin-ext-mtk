@@ -23,15 +23,21 @@
 typedef struct mtk_radio_ext MtkRadioExt;
 typedef enum call_info_msg_type CallInfoMsgType;
 
+typedef void (*MtkRadioExtResultFunc)(
+    MtkRadioExt* radio,
+    int result,
+    void* user_data);
+
+/*
+ * The result is a RADIO_ERROR, or MTK_RADIO_EXT_RESULT_NO_ANSWER for a
+ * request that went out and was never answered.
+ */
+#define MTK_RADIO_EXT_RESULT_NO_ANSWER (-1)
+
 typedef void (*MtkRadioExtSmsResultFunc)(
     MtkRadioExt* radio,
     int result,
     guint msg_ref,
-    void* user_data);
-
-typedef void (*MtkRadioExtResultFunc)(
-    MtkRadioExt* radio,
-    int result,
     void* user_data);
 
 typedef void (*MtkRadioExtImsRegStatusFunc)(
@@ -45,12 +51,65 @@ typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
     int capability,
     void* user_data);
 
+/* A call joined (added) or left the conference conf_id */
+typedef void (*MtkRadioExtEconfFunc)(
+    MtkRadioExt* radio,
+    guint conf_id,
+    guint call_id,
+    gboolean added,
+    void* user_data);
+
+/*
+ * From imsConferenceInfoIndication, by user_addr, both NULL terminated:
+ * the parties still in the conference, and those it says have left.
+ * Some servers just leave a party out once it's gone.
+ */
+typedef void (*MtkRadioExtConfInfoFunc)(
+    MtkRadioExt* radio,
+    const char* const* parties,
+    const char* const* gone,
+    void* user_data);
+
+typedef void (*MtkRadioExtSmsReportFunc)(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data);
+
+/* A PDU with the SMSC address in front of the TPDU */
+typedef void (*MtkRadioExtSmsIncomingFunc)(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data);
+
 typedef void (*MtkRadioExtCallInfoFunc)(
     MtkRadioExt* radio,
     guint call_id,
     CallInfoMsgType msg_type,
     guint call_mode,
-    char* number,
+    const char* number,
+    void* user_data);
+
+/*
+ * onLocationRequest: answer with mtk_radio_ext_set_location_info(),
+ * passing back the account id and broadcast flag.
+ */
+typedef void (*MtkRadioExtLocationRequestFunc)(
+    MtkRadioExt* radio,
+    const char* account_id,
+    const char* broadcast_flag,
+    void* user_data);
+
+/*
+ * Wi-Fi signal thresholds in dBm (onWifiMonitoringThreshouldChanged).
+ * Not enabled: the modem wants no reports.
+ */
+typedef void (*MtkRadioExtRssiThresholdsFunc)(
+    MtkRadioExt* radio,
+    gboolean enabled,
+    const gint32* thresholds,
+    guint count,
     void* user_data);
 
 MtkRadioExt*
@@ -103,17 +162,19 @@ mtk_radio_ext_set_ims_cfg(
     GDestroyNotify destroy,
     void* user_data);
 
-guint
+/* Asks for the IMS registration state, reported as an indication */
+void
+mtk_radio_ext_query_ims_registration(
+    MtkRadioExt* self);
+
+void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data);
+    const char* ifname,
+    gboolean wifi_on,
+    gboolean wfc_in_apm); /* keep Wi-Fi calling while the radio is off */
 
-guint
+void
 mtk_radio_ext_set_wifi_ip_address(
     MtkRadioExt* self,
     const char* iface,
@@ -121,14 +182,63 @@ mtk_radio_ext_set_wifi_ip_address(
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
     guint32 dns_count,
-    const char* dns_servers,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data);
+    const char* dns_servers);
+
+/*
+ * Wi-Fi association (AT+EWIFIASC); the RIL passes on the address only
+ * while associated. bssid and mac: the AP's and our MAC address. Only
+ * ifname counts when not associated. Not over HIDL 1.x and 2.0.
+ */
+void
+mtk_radio_ext_set_wifi_associated(
+    MtkRadioExt* self,
+    const char* ifname,
+    gboolean associated,
+    const char* ssid,
+    const char* bssid,
+    guint mtu,
+    const char* mac);
+
+/* The Wi-Fi signal level in dBm */
+void
+mtk_radio_ext_set_wifi_signal_level(
+    MtkRadioExt* self,
+    gint32 rssi);
+
+void
+mtk_radio_ext_set_wfc_profile(
+    MtkRadioExt* self,
+    guint preference); /* WFC_PREFERENCE, not NONE */
+
+/*
+ * Answers onLocationRequest with the country only (ISO 3166 alpha-2,
+ * "" if unknown), as MediaTek's IMS service does without a fix.
+ */
+void
+mtk_radio_ext_set_location_info(
+    MtkRadioExt* self,
+    const char* account_id,
+    const char* broadcast_flag,
+    const char* country);
 
 guint
 mtk_radio_ext_hangup_all(
     MtkRadioExt* self,
+    MtkRadioExtResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data);
+
+/*
+ * Takes one party out of an IMS conference, the way ImsService's
+ * removeParticipants does. Zero if it can't be sent, the interface may
+ * not have it; destroy isn't called then.
+ */
+guint
+mtk_radio_ext_remove_conference_member(
+    MtkRadioExt* self,
+    guint conf_id,
+    const char* address,
+    guint call_id,
     MtkRadioExtResultFunc complete,
     GDestroyNotify destroy,
     void* user_data);
@@ -141,6 +251,35 @@ mtk_radio_ext_send_ims_sms_ex(
     gsize pdu_len,
     MtkRadioExtSmsResultFunc complete,
     GDestroyNotify destroy,
+    void* user_data);
+
+void
+mtk_radio_ext_remove_handler(
+    MtkRadioExt* self,
+    gulong id);
+
+/* Acknowledges the SMS last delivered by newSmsEx (AIDL only) */
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok);
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data);
+
+/* Acknowledges the status report last delivered by the modem */
+void
+mtk_radio_ext_ack_sms_status_report(
+    MtkRadioExt* self,
+    gboolean ok);
+
+gulong
+mtk_radio_ext_add_sms_status_report_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsReportFunc handler,
     void* user_data);
 
 gulong
@@ -156,9 +295,33 @@ mtk_radio_ext_add_ims_registration_info_handler(
     void* user_data);
 
 gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_conf_info_handler(
+    MtkRadioExt* self,
+    MtkRadioExtConfInfoFunc handler,
+    void* user_data);
+
+gulong
 mtk_radio_ext_add_call_info_handler(
     MtkRadioExt* self,
     MtkRadioExtCallInfoFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_location_request_handler(
+    MtkRadioExt* self,
+    MtkRadioExtLocationRequestFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_rssi_thresholds_handler(
+    MtkRadioExt* self,
+    MtkRadioExtRssiThresholdsFunc handler,
     void* user_data);
 
 #endif /* MTK_RADIO_EXT_H */

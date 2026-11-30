@@ -1,6 +1,6 @@
 ofono binder plugin MTK extension
 ====================================
 
-This plugin sets up IMS for devices using mtkradioex 3.0
+This plugin sets up IMS for devices using HIDL mtkradioex 1.x, 2.0 or 3.0 and AIDL mtkradioex.
 
 It currently implements voice over lte and sms over ims
