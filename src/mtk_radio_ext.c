@@ -434,6 +434,37 @@ mtk_radio_ext_dispatch_ims_indication_cb(
     }
 }
 
+/* Tells the RIL it can drop the wakelock it holds for what it sent us */
+static
+void
+mtk_radio_ext_ack(
+    MtkRadioExt* self,
+    MTK_AIDL_INTERFACE aidl_iface)
+{
+    GBinderClient* client = self->client;
+    gint32 code;
+    GBinderLocalRequest* req;
+
+    if (aidl_iface == MTK_AIDL_VOICE && self->voice_client) {
+        client = self->voice_client;
+        code = mtk_radio_ext_voice_req_code_for(self,
+            MTK_RADIO_VOICE_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK);
+    } else {
+        code = mtk_radio_ext_req_code_for(self,
+            MTK_RADIO_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK);
+    }
+
+    if (code < 0) {
+        DBG("%s: can't acknowledge, no code for it", self->slot);
+        return;
+    }
+
+    /* responseAcknowledgementMtk() has no arguments */
+    req = gbinder_client_new_request2(client, code);
+    mtk_radio_ext_call(self, code, 0, aidl_iface, req, NULL, NULL, NULL);
+    gbinder_local_request_unref(req);
+}
+
 GBinderLocalReply*
 mtk_radio_ext_indication(
     GBinderLocalObject* obj,
@@ -447,6 +478,8 @@ mtk_radio_ext_indication(
     const char* iface = gbinder_remote_request_interface(req);
     MTK_AIDL_INTERFACE aidl_iface = MTK_AIDL_NONE;
     GBinderReader args;
+    guint type = RADIO_IND_UNSOLICITED;
+    gboolean handled;
 
     if (self->iface_type == MTK_RADIO_IFACE_AIDL) {
         if (g_str_equal(iface, MTK_RADIO_AIDL_IMS_INDICATION)) {
@@ -460,15 +493,26 @@ mtk_radio_ext_indication(
     mtk_radio_ext_log_ind(self, aidl_iface, code);
     mtk_radio_ext_dump_data(&args);
 
-    if (self->iface && self->iface->handle_indication &&
-        self->iface->handle_indication(self->iface, iface, code,
-            &args, status, self, mtk_radio_ext_dispatch_ims_indication_cb)) {
-        return NULL;
+    /* Every indication starts with its RadioIndicationType */
+    {
+        GBinderReader peek;
+
+        gbinder_reader_copy(&peek, &args);
+        gbinder_reader_read_uint32(&peek, &type);
     }
 
-    DBG("Unexpected indication %s %u", iface, code);
-    *status = GBINDER_STATUS_FAILED;
-
+    g_object_ref(self);
+    handled = self->iface && self->iface->handle_indication &&
+        self->iface->handle_indication(self->iface, iface, code,
+            &args, status, self, mtk_radio_ext_dispatch_ims_indication_cb);
+    if (!handled) {
+        DBG("Unexpected indication %s %u", iface, code);
+        *status = GBINDER_STATUS_FAILED;
+    }
+    if (type == RADIO_IND_ACK_EXP) {
+        mtk_radio_ext_ack(self, aidl_iface);
+    }
+    g_object_unref(self);
     return NULL;
 }
 
@@ -499,6 +543,10 @@ mtk_radio_ext_response(
 
     mtk_radio_ext_log_resp(self, aidl_iface, code, info ? info->serial : 0);
     mtk_radio_ext_dump_data(&reader);
+
+    if (info && info->type == RADIO_RESP_SOLICITED_ACK_EXP) {
+        mtk_radio_ext_ack(self, aidl_iface);
+    }
 
     if (info && info->serial) {
         MtkRadioExtRequest* req = g_hash_table_lookup(self->requests,
