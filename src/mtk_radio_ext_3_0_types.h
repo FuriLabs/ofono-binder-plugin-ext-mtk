@@ -29,6 +29,25 @@
 #define MTK_RADIO_MTK_INDICATION_3_0  MTK_RADIO_IFACE_3_0("IMtkRadioExIndication")
 #define MTK_RADIO_ATCI_RESPONSE_3_0   MTK_RADIO_IFACE_3_0("IAtciResponse")
 #define MTK_RADIO_ATCI_INDICATION_3_0 MTK_RADIO_IFACE_3_0("IAtciIndication")
+#define MTK_RADIO_MWI_RESPONSE_3_0    MTK_RADIO_IFACE_3_0("IMwiRadioResponse")
+#define MTK_RADIO_MWI_INDICATION_3_0  MTK_RADIO_IFACE_3_0("IMwiRadioIndication")
+
+/*
+ * IMwiRadioIndication codes, from the vendor's HIDL stubs.
+ * c(code, NAME)
+ */
+#define MTK_RADIO_MWI_IND_CODES_3_0(c) \
+    c(1, ON_WIFI_MONITORING_THRESHOULD_CHANGED) \
+    c(2, ON_WIFI_PDN_ACTIVATE) \
+    c(3, ON_WFC_PDN_ERROR) \
+    c(4, ON_PDN_HANDOVER) \
+    c(5, ON_WIFI_ROVEOUT) \
+    c(6, ON_LOCATION_REQUEST) \
+    c(7, ON_WFC_PDN_STATE_CHANGED) \
+    c(8, ON_NATT_KEEP_ALIVE_CHANGED) \
+    c(9, ON_WIFI_PING_REQUEST) \
+    c(10, ON_WIFI_PDN_OOS) \
+    c(11, ON_WIFI_LOCK)
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_MTK_CALL_3_0(c) \
@@ -53,6 +72,11 @@ typedef enum mtk_radio_req_3_0 {
     MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI = 130, /* setResponseFunctionsForAtci */
     MTK_RADIO_REQ_3_0_SEND_ATCI_REQUEST = 131, /* sendAtciRequest */
     MTK_RADIO_REQ_3_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX = 98, /* acknowledgeLastIncomingGsmSmsEx */
+    MTK_RADIO_REQ_3_0_SET_RESPONSE_FUNCTIONS_MWI = 4, /* setResponseFunctionsMwi */
+    MTK_RADIO_REQ_3_0_SET_WFC_PROFILE = 19, /* setWfcProfile */
+    MTK_RADIO_REQ_3_0_SET_WIFI_ASSOCIATED = 138, /* setWifiAssociated */
+    MTK_RADIO_REQ_3_0_SET_WIFI_SIGNAL_LEVEL = 139, /* setWifiSignalLevel */
+    MTK_RADIO_REQ_3_0_SET_LOCATION_INFO = 144, /* setLocationInfo */
 
 #define MTK_RADIO_REQ_(req, resp, name, NAME) MTK_RADIO_REQ_3_0_##NAME = req,
     MTK_RADIO_EXT_IMS_CALL_3_0(MTK_RADIO_REQ_)

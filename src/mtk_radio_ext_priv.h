@@ -40,6 +40,9 @@ struct mtk_radio_ext {
     DBusExt* dbus;
     GBinderLocalObject* atci_response;
     GBinderLocalObject* atci_indication;
+    /* IMwiRadioResponse/IMwiRadioIndication (NULL if not supported) */
+    GBinderLocalObject* mwi_response;
+    GBinderLocalObject* mwi_indication;
     /* AIDL voice interface (NULL for HIDL) */
     GBinderClient* voice_client;
     GBinderRemoteObject* voice_remote;
@@ -91,6 +94,12 @@ mtk_radio_ext_call(
     GBinderClientReplyFunc reply,
     GDestroyNotify destroy,
     void* user_data) G_GNUC_INTERNAL;
+
+/* setResponseFunctionsMwi, where the interface has it */
+void
+mtk_radio_ext_init_mwi(
+    MtkRadioExt* self,
+    GBinderServiceManager* sm) G_GNUC_INTERNAL;
 
 void
 mtk_radio_ext_log_req(

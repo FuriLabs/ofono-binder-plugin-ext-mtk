@@ -72,6 +72,27 @@ typedef void (*MtkRadioExtCallInfoFunc)(
     const char* number,
     void* user_data);
 
+/*
+ * onLocationRequest: answer with mtk_radio_ext_set_location_info(),
+ * passing back the account id and broadcast flag.
+ */
+typedef void (*MtkRadioExtLocationRequestFunc)(
+    MtkRadioExt* radio,
+    const char* account_id,
+    const char* broadcast_flag,
+    void* user_data);
+
+/*
+ * Wi-Fi signal thresholds in dBm (onWifiMonitoringThreshouldChanged).
+ * Not enabled: the modem wants no reports.
+ */
+typedef void (*MtkRadioExtRssiThresholdsFunc)(
+    MtkRadioExt* radio,
+    gboolean enabled,
+    const gint32* thresholds,
+    guint count,
+    void* user_data);
+
 MtkRadioExt*
 mtk_radio_ext_new(
     const char* dev,
@@ -125,9 +146,8 @@ mtk_radio_ext_set_ims_cfg(
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on);
+    const char* ifname,
+    gboolean wifi_on);
 
 void
 mtk_radio_ext_set_wifi_ip_address(
@@ -138,6 +158,43 @@ mtk_radio_ext_set_wifi_ip_address(
     const char* ipv4_gateway,
     guint32 dns_count,
     const char* dns_servers);
+
+/*
+ * Wi-Fi association (AT+EWIFIASC); the RIL passes on the address only
+ * while associated. bssid and mac: the AP's and our MAC address. Only
+ * ifname counts when not associated. Not over HIDL 1.x and 2.0.
+ */
+void
+mtk_radio_ext_set_wifi_associated(
+    MtkRadioExt* self,
+    const char* ifname,
+    gboolean associated,
+    const char* ssid,
+    const char* bssid,
+    guint mtu,
+    const char* mac);
+
+/* The Wi-Fi signal level in dBm */
+void
+mtk_radio_ext_set_wifi_signal_level(
+    MtkRadioExt* self,
+    gint32 rssi);
+
+void
+mtk_radio_ext_set_wfc_profile(
+    MtkRadioExt* self,
+    guint preference); /* WFC_PREFERENCE, not NONE */
+
+/*
+ * Answers onLocationRequest with the country only (ISO 3166 alpha-2,
+ * "" if unknown), as MediaTek's IMS service does without a fix.
+ */
+void
+mtk_radio_ext_set_location_info(
+    MtkRadioExt* self,
+    const char* account_id,
+    const char* broadcast_flag,
+    const char* country);
 
 guint
 mtk_radio_ext_hangup_all(
@@ -201,6 +258,18 @@ gulong
 mtk_radio_ext_add_call_info_handler(
     MtkRadioExt* self,
     MtkRadioExtCallInfoFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_location_request_handler(
+    MtkRadioExt* self,
+    MtkRadioExtLocationRequestFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_rssi_thresholds_handler(
+    MtkRadioExt* self,
+    MtkRadioExtRssiThresholdsFunc handler,
     void* user_data);
 
 #endif /* MTK_RADIO_EXT_H */

@@ -108,13 +108,14 @@ mtk_radio_ext_aidl_set_wifi_enabled_args(
     GBinderWriter* args,
     va_list va)
 {
-    char* ifname = va_arg(va, char*);
+    const char* ifname = va_arg(va, const char*);
     guint32 is_wifi_enabled = va_arg(va, guint32);
-    guint32 is_flight_mode_on = va_arg(va, guint32);
+    /* WIFI_ENABLE_CAUSE, named isFlightModeOn in the interface */
+    guint32 cause = va_arg(va, guint32);
 
     gbinder_writer_append_string16(args, ifname);
     gbinder_writer_append_int32(args, is_wifi_enabled);
-    gbinder_writer_append_int32(args, is_flight_mode_on);
+    gbinder_writer_append_int32(args, cause);
 }
 
 static void
@@ -147,6 +148,22 @@ mtk_radio_ext_aidl_set_wifi_ip_address_args(
     gbinder_writer_append_int32(args, count);
     for (int i = 0; i < count; i++) {
         gbinder_writer_append_string16(args, data[i]);
+    }
+}
+
+/* A String[], the way android.os.Parcel writes it */
+static void
+mtk_radio_ext_aidl_strings_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const char* const* data = va_arg(va, const char* const*);
+    const guint count = va_arg(va, guint);
+    guint i;
+
+    gbinder_writer_append_int32(args, count);
+    for (i = 0; i < count; i++) {
+        gbinder_writer_append_string16(args, data[i] ? data[i] : "");
     }
 }
 
@@ -248,7 +265,9 @@ mtk_radio_ext_aidl_response_aidl_iface(
     if (g_str_equal(iface_name, MTK_RADIO_AIDL_VOICE_RESPONSE)) {
         return MTK_AIDL_VOICE;
     }
-    if (g_str_equal(iface_name, MTK_RADIO_AIDL_IMS_RESPONSE)) {
+    if (g_str_equal(iface_name, MTK_RADIO_AIDL_IMS_RESPONSE) ||
+        g_str_equal(iface_name, MTK_RADIO_AIDL_MWI_RESPONSE)) {
+        /* MWI is a part of IMtkRadioExIms, and acknowledged there */
         return MTK_AIDL_IMS;
     }
     // Should not be reached
@@ -330,6 +349,66 @@ mtk_radio_ext_aidl_read_count(
 {
     return gbinder_reader_read_int32(reader, count) && *count > 0 &&
         (gsize)*count <= gbinder_reader_bytes_remaining(reader) / 4;
+}
+
+/* A String[] or an int[], whose count may be 0 (or -1, null) */
+static
+gboolean
+mtk_radio_ext_aidl_read_array_count(
+    GBinderReader* reader,
+    guint* count)
+{
+    gint32 n;
+
+    if (gbinder_reader_read_int32(reader, &n) && n >= 0 &&
+        (gsize)n <= gbinder_reader_bytes_remaining(reader) / 4) {
+        *count = (guint)n;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static char**
+mtk_radio_ext_aidl_read_strings(
+    GBinderReader* reader)
+{
+    guint count, i;
+    char** strv;
+
+    if (!mtk_radio_ext_aidl_read_array_count(reader, &count)) {
+        return NULL;
+    }
+    strv = g_new0(char*, count + 1);
+    for (i = 0; i < count; i++) {
+        strv[i] = gbinder_reader_read_string16(reader);
+        if (!strv[i]) {
+            strv[i] = g_strdup("");
+        }
+    }
+    return strv;
+}
+
+static gint32*
+mtk_radio_ext_aidl_read_ints(
+    GBinderReader* reader,
+    guint* count)
+{
+    guint n, i;
+    gint32* values;
+
+    *count = 0;
+    if (!mtk_radio_ext_aidl_read_array_count(reader, &n)) {
+        return NULL;
+    }
+    values = g_new(gint32, n + 1);
+    for (i = 0; i < n; i++) {
+        if (!gbinder_reader_read_int32(reader, values + i)) {
+            g_free(values);
+            return NULL;
+        }
+    }
+    *count = n;
+    return values;
 }
 
 static const IncomingCallNotification*
@@ -939,6 +1018,7 @@ mtk_radio_ext_aidl_handle_ims_indication(
 #define MAP_AIDL_VOICE_REQ(offset, name, NAME) [MTK_RADIO_VOICE_REQ_##NAME] = AIDL_FC(offset),
 #define MAP_AIDL_VOICE_RESP(offset, name, NAME) [MTK_RADIO_VOICE_RESP_##NAME] = AIDL_FC(offset),
 #define MAP_AIDL_VOICE_IND(offset, name, NAME) [MTK_RADIO_VOICE_IND_##NAME] = AIDL_FC(offset),
+#define MAP_AIDL_MWI_IND(offset, NAME) [MTK_RADIO_MWI_IND_##NAME] = AIDL_FC(offset),
 
 /*==========================================================================*
  * AT commands, over IMtkRadioExModem
@@ -1203,6 +1283,7 @@ mtk_radio_ext_aidl_initialize(
     }
 
     mtk_radio_ext_aidl_init_atci(self, sm);
+    mtk_radio_ext_init_mwi(self, sm);
     return TRUE;
 }
 
@@ -1224,6 +1305,8 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .voice_iface = MTK_RADIO_AIDL_VOICE,
     .voice_response_iface = MTK_RADIO_AIDL_VOICE_RESPONSE,
     .voice_indication_iface = MTK_RADIO_AIDL_VOICE_INDICATION,
+    .mwi_response_iface = MTK_RADIO_AIDL_MWI_RESPONSE,
+    .mwi_indication_iface = MTK_RADIO_AIDL_MWI_INDICATION,
     .req_codes = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MTK_RADIO_AIDL_IMS_CALL(MAP_AIDL_IMS_REQ)
@@ -1243,6 +1326,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     },
     .mtk_resp_codes = {
         [0 ... MTK_RADIO_RESP_COUNT - 1] = -1
+    },
+    .mwi_ind_codes = {
+        [0 ... MTK_RADIO_MWI_IND_COUNT - 1] = -1,
+        MTK_RADIO_AIDL_MWI_IND_CODES(MAP_AIDL_MWI_IND)
     },
     .voice_req_codes = {
         [0 ... MTK_RADIO_VOICE_REQ_COUNT - 1] = -1,
@@ -1268,6 +1355,9 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .sms_ims_message = mtk_radio_ext_aidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_aidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_aidl_set_wifi_ip_address_args,
+    .strings_args = mtk_radio_ext_aidl_strings_args,
+    .read_strings = mtk_radio_ext_aidl_read_strings,
+    .read_ints = mtk_radio_ext_aidl_read_ints,
     .initialize = mtk_radio_ext_aidl_initialize
 };
 
