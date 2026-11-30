@@ -114,7 +114,8 @@ RADIO_AIDL_INTERFACE
 radio_client_aidl_interface(
     RadioClient* client)
 {
-    return RADIO_AIDL_INTERFACE_NONE;
+    return test_request.aidl ? RADIO_VOICE_INTERFACE :
+        RADIO_AIDL_INTERFACE_NONE;
 }
 
 RadioRequest*
@@ -239,12 +240,14 @@ gbinder_writer_append_buffer_object_with_parent(
     return 0;
 }
 
-/* The AIDL dial writes a parcelable, the HIDL one is what's tested */
+/* What AIDL requests write after the serial */
 void
 gbinder_writer_append_int32(
     GBinderWriter* writer,
     guint32 value)
 {
+    test_request.ints++;
+    test_request.last_int = (gint32)value;
 }
 
 void
@@ -252,6 +255,8 @@ gbinder_writer_append_string16(
     GBinderWriter* writer,
     const char* str)
 {
+    g_strlcpy(test_request.last_string, str ? str : "(null)",
+        sizeof(test_request.last_string));
 }
 
 gsize

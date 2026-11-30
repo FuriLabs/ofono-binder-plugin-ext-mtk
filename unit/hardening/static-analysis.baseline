@@ -111,5 +111,7 @@ flawfinder: src/mtk_radio_ext_hidl.c: [1] (buffer) strlen
   why: used on NUL terminated strings only
 flawfinder: src/mtk_radio_ext_hidl.c: [2] (integer) atoi
   why: the legacy setWifiIpAddress turns back into numbers the prefix length and DNS count we printed with %u ourselves
+flawfinder: src/mtk_util.c: [1] (buffer) strlen
+  why: used on string constants only (the slot name prefixes)
 flawfinder: src/mtk_util.c: [2] (buffer) char
   why: fixed buffers, written with bounded functions only (property_get with PROP_VALUE_MAX, snprintf, inet_ntop)

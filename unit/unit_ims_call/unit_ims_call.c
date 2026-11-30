@@ -17,6 +17,7 @@
 #include <binder_ext_call.h>
 
 #include <radio_request.h>
+#include <radio_voice_types.h>
 
 static int completed;
 static int destroyed;
@@ -69,17 +70,27 @@ on_disconnect(
 
 static
 BinderExtCall*
-setup(void)
+setup_with(
+    gboolean aidl)
 {
     MtkRadioExt* radio = test_radio_new();
-    BinderExtCall* ext = mtk_ims_call_new(radio, client);
+    BinderExtCall* ext;
 
     memset(&test_request, 0, sizeof(test_request));
+    test_request.aidl = aidl;
+    ext = mtk_ims_call_new(radio, client);
     completed = destroyed = changes = disconnects = 0;
     last_reason = BINDER_EXT_CALL_DISCONNECT_ERROR;
     binder_ext_call_add_calls_changed_handler(ext, on_changed, NULL);
     binder_ext_call_add_disconnect_handler(ext, on_disconnect, NULL);
     return ext;
+}
+
+static
+BinderExtCall*
+setup(void)
+{
+    return setup_with(FALSE);
 }
 
 static
@@ -315,6 +326,124 @@ test_hangup(void)
 
 static
 void
+test_aidl_dial(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    g_assert(dial(ext));
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_DIAL);
+    g_assert_cmpstr(test_request.last_string, == ,"+31612");
+    /* Dial is a parcelable: present, size, address, clir, no uusInfo */
+    g_assert_cmpint(test_request.ints, == ,4);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+    teardown(ext);
+}
+
+
+static
+void
+test_aidl_emergency(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    /* Handed back to the plugin, nothing is sent */
+    g_assert_cmpuint(binder_ext_call_dial(ext, "112",
+        BINDER_EXT_TOA_UNKNOWN, BINDER_EXT_CALL_CLIR_DEFAULT,
+        BINDER_EXT_CALL_DIAL_FLAGS_NONE, on_complete, on_destroy, NULL),
+        == ,0);
+    g_assert(!test_request.submitted);
+    g_assert_cmpint(test_request.live, == ,0);
+    g_assert_cmpint(destroyed, == ,0);
+    teardown(ext);
+}
+
+
+static
+void
+test_aidl_calls(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    g_assert(binder_ext_call_answer(ext, BINDER_EXT_CALL_ANSWER_NO_FLAGS,
+        on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_ACCEPT_CALL);
+    g_assert_cmpint(test_request.ints, == ,0);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+
+    /* Each call by its own id */
+    g_assert(binder_ext_call_hangup(ext, 3, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_HANGUP);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    g_assert_cmpint(test_radio.hangup_all, == ,0);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+
+    g_assert(binder_ext_call_swap(ext, BINDER_EXT_CALL_SWAP_NO_FLAGS,
+        BINDER_EXT_CALL_ANSWER_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_VOICE_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+
+    g_assert(binder_ext_call_swap(ext, BINDER_EXT_CALL_SWAP_FLAG_HANGUP,
+        BINDER_EXT_CALL_ANSWER_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_VOICE_REQ_HANGUP_FOREGROUND_RESUME_BACKGROUND);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+
+    g_assert(binder_ext_call_conference(ext,
+        BINDER_EXT_CALL_CONFERENCE_FLAGS_NONE, on_complete, on_destroy,
+        NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_CONFERENCE);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_GENERIC_FAILURE);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+
+    g_assert(binder_ext_call_send_dtmf(ext, "5", on_complete, on_destroy,
+        NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_SEND_DTMF);
+    g_assert_cmpstr(test_request.last_string, == ,"5");
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert(!binder_ext_call_send_dtmf(ext, "", on_complete, on_destroy,
+        NULL));
+
+    g_assert_cmpint(completed, == ,6);
+    g_assert_cmpint(destroyed, == ,6);
+    teardown(ext);
+}
+
+
+static
+void
+test_hidl_fallbacks(void)
+{
+    BinderExtCall* ext = setup();
+
+    /* Over HIDL the plugin does these on its own IRadio */
+    g_assert(!binder_ext_call_answer(ext, BINDER_EXT_CALL_ANSWER_NO_FLAGS,
+        on_complete, on_destroy, NULL));
+    g_assert(!binder_ext_call_swap(ext, BINDER_EXT_CALL_SWAP_NO_FLAGS,
+        BINDER_EXT_CALL_ANSWER_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert(!binder_ext_call_conference(ext,
+        BINDER_EXT_CALL_CONFERENCE_FLAGS_NONE, on_complete, on_destroy,
+        NULL));
+    g_assert(!binder_ext_call_send_dtmf(ext, "5", on_complete, on_destroy,
+        NULL));
+    g_assert(!test_request.submitted);
+    g_assert_cmpint(destroyed, == ,0);
+
+    /* The emergency check is for AIDL only, HIDL dials as before */
+    g_assert(binder_ext_call_dial(ext, "112", BINDER_EXT_TOA_UNKNOWN,
+        BINDER_EXT_CALL_CLIR_DEFAULT, BINDER_EXT_CALL_DIAL_FLAGS_NONE,
+        on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    teardown(ext);
+}
+
+
+static
+void
 test_no_radio(void)
 {
     g_assert(!mtk_ims_call_new(NULL, client));
@@ -336,5 +465,9 @@ main(
     g_test_add_func("/ims_call/cancel", test_cancel);
     g_test_add_func("/ims_call/hangup", test_hangup);
     g_test_add_func("/ims_call/no_radio", test_no_radio);
+    g_test_add_func("/ims_call/aidl_dial", test_aidl_dial);
+    g_test_add_func("/ims_call/aidl_emergency", test_aidl_emergency);
+    g_test_add_func("/ims_call/aidl_calls", test_aidl_calls);
+    g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
     return g_test_run();
 }
