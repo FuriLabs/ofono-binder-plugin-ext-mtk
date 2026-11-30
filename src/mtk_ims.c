@@ -64,7 +64,7 @@ typedef struct mtk_ims {
     NMInfo nm_info;
     gulong reg_status_id;
     gulong reg_info_id;
-    char ifname[32];
+    char ifname[PROP_VALUE_MAX];
 } MtkIms;
 
 static
@@ -265,6 +265,11 @@ mtk_ims_set_registration(
             self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */);
 
         DBG("wifi interface is %s", self->ifname);
+    }
+
+    /* Each registration replaces the previous watch, if there was one */
+    nm_info_free(&self->nm_info);
+    if (have_wifi_interface && enabled) {
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
         } else {
