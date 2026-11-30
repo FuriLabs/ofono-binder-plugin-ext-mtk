@@ -50,7 +50,7 @@ typedef void (*MtkRadioExtCallInfoFunc)(
     guint call_id,
     CallInfoMsgType msg_type,
     guint call_mode,
-    char* number,
+    const char* number,
     void* user_data);
 
 MtkRadioExt*

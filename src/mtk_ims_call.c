@@ -43,7 +43,8 @@ typedef struct mtk_ims_call {
     MtkRadioExt* radio_ext;
     RadioClient* ims_aosp_client;
     GPtrArray* calls;
-    GHashTable* id_map;
+    GHashTable* requests; /* id => MtkImsCallResultRequest */
+    guint last_id;
 } MtkImsCall;
 
 static
@@ -60,13 +61,11 @@ G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_CALL, mtk_ims_call_iface_init))
 #define PARENT_CLASS mtk_ims_call_parent_class
 
 #define ID_KEY(id) GUINT_TO_POINTER(id)
-#define ID_VALUE(id) GUINT_TO_POINTER(id)
 
 typedef struct mtk_ims_call_result_request {
     int ref_count;
     guint id;
-    guint id_mapped;
-    guint param;
+    RadioRequest* req; /* not a reference, it owns this structure */
     BinderExtCall* ext;
     BinderExtCallResultFunc complete;
     GDestroyNotify destroy;
@@ -96,8 +95,15 @@ mtk_ims_call_result_request_new(
     GDestroyNotify destroy,
     void* user_data)
 {
+    MtkImsCall* self = THIS(ext);
     MtkImsCallResultRequest* req =
         g_slice_new0(MtkImsCallResultRequest);
+
+    /* The id must be unique: the host cancels by id */
+    do {
+        req->id = ++self->last_id;
+    } while (!req->id || g_hash_table_contains(self->requests, ID_KEY(req->id)));
+    g_hash_table_insert(self->requests, ID_KEY(req->id), req);
 
     req->ref_count = 1;
     req->ext = binder_ext_call_ref(ext);
@@ -117,9 +123,7 @@ mtk_ims_call_result_request_free(
     if (req->destroy) {
         req->destroy(req->user_data);
     }
-    if (req->id_mapped) {
-        g_hash_table_remove(THIS(ext)->id_map, ID_KEY(req->id_mapped));
-    }
+    g_hash_table_remove(THIS(ext)->requests, ID_KEY(req->id));
     binder_ext_call_unref(ext);
     gutil_slice_free(req);
 }
@@ -158,8 +162,11 @@ mtk_ims_call_radio_request_complete(
     MtkImsCallResultRequest* result_req = user_data;
 
     if (result_req->complete) {
-        result_req->complete(result_req->ext, error ? BINDER_EXT_CALL_RESULT_ERROR :
-            BINDER_EXT_CALL_RESULT_OK, result_req->user_data);
+        /* A failed or timed out transaction comes with RADIO_ERROR_NONE */
+        result_req->complete(result_req->ext,
+            (status != RADIO_TX_STATUS_OK || error) ?
+            BINDER_EXT_CALL_RESULT_ERROR : BINDER_EXT_CALL_RESULT_OK,
+            result_req->user_data);
     }
 }
 
@@ -185,7 +192,8 @@ mtk_ims_call_msg_type_to_state(
     case CALL_INFO_MSG_TYPE_DISCONNECTED:
         return BINDER_EXT_CALL_STATE_DISCONNECTED;
     case CALL_INFO_MSG_TYPE_REMOTE_HOLD:
-        return BINDER_EXT_CALL_STATE_WAITING;
+        /* Held by the other party, it's still our active call */
+        return BINDER_EXT_CALL_STATE_ACTIVE;
     case CALL_INFO_MSG_TYPE_REMOTE_RESUME:
         return BINDER_EXT_CALL_STATE_ACTIVE;
     default:
@@ -198,7 +206,8 @@ BinderExtCallInfo*
 mtk_ims_call_info_new(
     guint call_id,
     guint call_mode,
-    char* number)
+    gboolean incoming,
+    const char* number)
 {
     const gsize number_len = strlen(number);
     const gsize total = G_ALIGN8(sizeof(BinderExtCallInfo)) +
@@ -210,11 +219,13 @@ mtk_ims_call_info_new(
     dest->name = NULL;
     dest->state = BINDER_EXT_CALL_STATE_INVALID;
     dest->type = BINDER_EXT_CALL_TYPE_VOICE;
-    dest->flags = BINDER_EXT_CALL_FLAG_IMS | BINDER_EXT_CALL_FLAG_INCOMING;
+    dest->flags = BINDER_EXT_CALL_FLAG_IMS;
+    if (incoming) {
+        dest->flags |= BINDER_EXT_CALL_FLAG_INCOMING;
+    }
 
     dest->number = ptr;
     memcpy(ptr, number, number_len);
-    ptr += G_ALIGN8(number_len + 1);
 
     return dest;
 }
@@ -226,7 +237,7 @@ mtk_ims_call_handle_call_info(
     guint call_id,
     CallInfoMsgType msg_type,
     guint call_mode,
-    char* number,
+    const char* number,
     void* user_data)
 {
     MtkImsCall* self = THIS(user_data);
@@ -238,7 +249,7 @@ mtk_ims_call_handle_call_info(
         return;
     }
 
-    for (int i = 0; i < self->calls->len; i++) {
+    for (guint i = 0; i < self->calls->len; i++) {
         BinderExtCallInfo* info =
             (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
         if (info->call_id == call_id) {
@@ -247,14 +258,21 @@ mtk_ims_call_handle_call_info(
         }
     }
     if (!call) {
-        call = mtk_ims_call_info_new(call_id, call_mode, number);
+        if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
+            /* Nothing to report for a call nobody has heard of */
+            return;
+        }
+        /* Only an incoming call starts with the setup message */
+        call = mtk_ims_call_info_new(call_id, call_mode,
+            msg_type == CALL_INFO_MSG_TYPE_SETUP, number);
         g_ptr_array_add(self->calls, call);
     }
-    call->state = mtk_ims_call_msg_type_to_state(msg_type);
+    call->state = state;
 
     if (msg_type == CALL_INFO_MSG_TYPE_DISCONNECTED) {
         g_signal_emit(THIS(user_data),
-                      mtk_ims_call_signals[SIGNAL_CALL_DISCONNECTED], 0, call_id, "");
+                      mtk_ims_call_signals[SIGNAL_CALL_DISCONNECTED], 0, call_id,
+                      BINDER_EXT_CALL_DISCONNECT_UNKNOWN);
         g_ptr_array_remove(self->calls, call);
     }
 
@@ -304,17 +322,14 @@ mtk_ims_call_dial(
     RadioRequest* req;
     MtkImsCallResultRequest* result_req = NULL;
 
-    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
-                                                 user_data);
-
     if (!self->ims_aosp_client) {
+        /* Zero tells the caller it failed, and the caller cleans up */
         DBG("No AOSP IRadio imsSlot client available, can't place dial request");
-        if (complete) {
-            complete(ext, BINDER_EXT_CALL_RESULT_ERROR, user_data);
-        }
-        mtk_ims_call_result_request_unref(result_req);
         return 0;
     }
+
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+                                                 user_data);
 
     /* dial(int32 serial, Dial dialInfo) */
     req = radio_request_new(self->ims_aosp_client, code, &writer,
@@ -350,14 +365,20 @@ mtk_ims_call_dial(
             (gint32)(gbinder_writer_bytes_written(&writer) - initial_size));
     }
 
-    // result_req = mtk_ims_call_result_request_new(ext, complete, destroy, user_data);
-
     /* Submit the request */
+    result_req->req = req;
     if (radio_request_submit(req)) {
+        const guint id = result_req->id;
+
+        /* The client holds the request until it has completed */
         radio_request_unref(req);
-        return 1; /* not the actual serial, but return something non-null */
+        return id;
     } else {
-        mtk_ims_call_result_request_unref(result_req);
+        /* The caller cleans up after a failure, don't do it twice */
+        result_req->complete = NULL;
+        result_req->destroy = NULL;
+
+        /* This also drops the reference to result_req */
         radio_request_unref(req);
         return 0;
     }
@@ -402,9 +423,14 @@ mtk_ims_call_hangup(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
-    mtk_radio_ext_hangup_all(self->radio_ext,
-        NULL, NULL, NULL);
 
+    /*
+     * No per-call IMS hangup, and hanging up all is only right for a
+     * single call. Zero makes the caller hang up this call by id.
+     */
+    if (self->calls->len == 1) {
+        mtk_radio_ext_hangup_all(self->radio_ext, NULL, NULL, NULL);
+    }
     return 0;
 }
 
@@ -441,10 +467,14 @@ mtk_ims_call_cancel(
     guint id)
 {
     MtkImsCall* self = THIS(ext);
-    const guint mapped = GPOINTER_TO_UINT(g_hash_table_lookup(self->id_map,
-        ID_KEY(id)));
+    MtkImsCallResultRequest* req = g_hash_table_lookup(self->requests,
+        ID_KEY(id));
 
-    mtk_radio_ext_cancel(self->radio_ext, mapped ? mapped : id);
+    if (req) {
+        /* This may free req */
+        req->complete = NULL;
+        radio_request_cancel(req->req);
+    }
 }
 
 static
@@ -553,7 +583,7 @@ mtk_ims_call_finalize(
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
     gutil_ptrv_free((void**)self->calls);
-    g_hash_table_unref(self->id_map);
+    g_hash_table_unref(self->requests);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
 
@@ -563,7 +593,7 @@ mtk_ims_call_init(
     MtkImsCall* self)
 {
     self->pool = gutil_idle_pool_new();
-    self->id_map = g_hash_table_new(g_direct_hash, g_direct_equal);
+    self->requests = g_hash_table_new(g_direct_hash, g_direct_equal);
 }
 
 static

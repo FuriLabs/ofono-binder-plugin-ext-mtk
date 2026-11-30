@@ -18,6 +18,7 @@
 
 #include "mtk_radio_ext_priv.h"
 #include "mtk_radio_ext_iface.h"
+#include "mtk_util.h"
 
 #include <ofono/log.h>
 #include <ofono/misc.h>
@@ -470,13 +471,15 @@ mtk_radio_ext_hidl_handle_call_info_indication(
 {
     char** data = mtk_radio_ext_hidl_read_string_array(self, args);
 
-    if (data && g_strv_length(data) >= 6) {
-        mtk_radio_ext_emit_call_info(self,
-            atoi(data[0]), atoi(data[1]), atoi(data[5]), data[6]);
-        g_strfreev(data);
+    MtkUtilCallInfo info;
+
+    if (mtk_util_parse_call_info(data, &info)) {
+        mtk_radio_ext_emit_call_info(self, info.call_id, info.msg_type,
+            info.call_mode, info.number);
     } else {
         DBG("%s: failed to parse callInfoIndication data", self->slot);
     }
+    g_strfreev(data);
     return TRUE;
 }
 
@@ -616,15 +619,15 @@ mtk_radio_ext_hidl_handle_sip_reg_info_ind(
     gbinder_reader_read_int32(&reader, &response_code);
     data = gbinder_reader_read_hidl_string_vec(&reader);
 
-    if (data && g_strv_length(data) >= 4) {
+    if (data && g_strv_length(data) >= 5) {
         DBG("%s: SIP Registration info indication (sipRegInfoInd):"
             " account id: %d, response code: %d, direction: %s, msg type: %s, method: %s, reason phrase: %s, warn text: %s",
             self->slot, account_id, response_code,
             data[0], data[1], data[2], data[3], data[4]);
-        g_strfreev(data);
     } else {
         DBG("%s: failed to parse sipRegInfoInd data", self->slot);
     }
+    g_strfreev(data);
     return TRUE;
 }
 

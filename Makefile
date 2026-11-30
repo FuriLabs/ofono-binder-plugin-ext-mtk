@@ -49,6 +49,7 @@ SRC = \
   mtk_radio_ext_aidl.c \
   mtk_plugin.c \
   mtk_slot.c \
+  mtk_util.c \
   nm_dbus.c \
   dbus_ext.c \
   binder_util.c
