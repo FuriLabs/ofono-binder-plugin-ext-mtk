@@ -152,7 +152,8 @@ void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     const char* ifname,
-    gboolean wifi_on);
+    gboolean wifi_on,
+    gboolean wfc_in_apm); /* keep Wi-Fi calling while the radio is off */
 
 void
 mtk_radio_ext_set_wifi_ip_address(

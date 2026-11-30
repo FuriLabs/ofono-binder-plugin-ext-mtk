@@ -345,6 +345,17 @@ mtk_util_wfc_preference(
     return WFC_PREFERENCE_NONE;
 }
 
+guint32
+mtk_util_wifi_enable_cause(
+    gboolean wifi_on,
+    gboolean wfc_in_apm)
+{
+    return WIFI_ENABLE_CAUSE_SEND_APM | WIFI_ENABLE_CAUSE_SEND_WIFI |
+        (wifi_on ? WIFI_ENABLE_CAUSE_WIFI_ON : 0) |
+        (wfc_in_apm ? (WIFI_ENABLE_CAUSE_APM_ON |
+            WIFI_ENABLE_CAUSE_WFC_IN_APM) : 0);
+}
+
 /*
  * Local Variables:
  * mode: C

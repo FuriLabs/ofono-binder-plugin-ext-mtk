@@ -111,6 +111,18 @@ mtk_util_wfc_preference(
     const char* name)
     G_GNUC_INTERNAL;
 
+/*
+ * The cause of setWifiEnabled, as MediaTek's WifiPdnHandler builds it when
+ * it syncs airplane mode: SEND_APM and SEND_WIFI always, WIFI_ON when
+ * Wi-Fi is on, APM_ON and WFC_IN_APM both when Wi-Fi calling is to go on
+ * with the radio off.
+ */
+guint32
+mtk_util_wifi_enable_cause(
+    gboolean wifi_on,
+    gboolean wfc_in_apm)
+    G_GNUC_INTERNAL;
+
 /* The prefix length of a dotted IPv4 netmask, 0 if it is not one */
 guint32
 mtk_util_ipv4_prefix_len(
