@@ -36,7 +36,10 @@ mtk_util_parse_call_info(
     MtkUtilCallInfo* info)
     G_GNUC_INTERNAL;
 
-/* Modem path for "imsSlotN", NULL if slot isn't one. Free with g_free. */
+/*
+ * Modem path for "imsSlotN" (HIDL) or "slotN" (AIDL), NULL if slot isn't
+ * one of them. Free with g_free.
+ */
 char*
 mtk_util_modem_path(
     const char* slot)

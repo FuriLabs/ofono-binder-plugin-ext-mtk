@@ -66,13 +66,16 @@ char*
 mtk_util_modem_path(
     const char* slot)
 {
-    static const char prefix[] = "imsSlot";
-    guint index;
+    /* imsSlotN over HIDL, slotN over AIDL */
+    static const char* const prefixes[] = { "imsSlot", "slot" };
+    guint i, index;
 
-    if (slot && g_str_has_prefix(slot, prefix) &&
-        mtk_util_parse_uint(slot + sizeof(prefix) - 1, G_MAXINT, &index) &&
-        index) {
-        return g_strdup_printf("/ril_%u", index - 1);
+    for (i = 0; slot && i < G_N_ELEMENTS(prefixes); i++) {
+        if (g_str_has_prefix(slot, prefixes[i]) &&
+            mtk_util_parse_uint(slot + strlen(prefixes[i]), G_MAXINT,
+                &index) && index) {
+            return g_strdup_printf("/ril_%u", index - 1);
+        }
     }
     return NULL;
 }
