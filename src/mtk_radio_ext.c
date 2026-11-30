@@ -50,12 +50,14 @@ enum mtk_radio_ext_signal {
     SIGNAL_IMS_REG_STATUS_CHANGED,
     SIGNAL_IMS_REGISTRATION_INFO_CHANGED,
     SIGNAL_CALL_INFO,
+    SIGNAL_SMS_STATUS_REPORT,
     SIGNAL_COUNT
 };
 
 #define SIGNAL_IMS_REG_STATUS_CHANGED_NAME        "mtk-radio-ext-ims-reg-status-changed"
 #define SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME "mtk-radio-ext-ims-registration-info-changed"
 #define SIGNAL_CALL_INFO_NAME                     "mtk-radio-ext-call-info"
+#define SIGNAL_SMS_STATUS_REPORT_NAME             "mtk-radio-ext-sms-status-report"
 
 static guint mtk_radio_ext_signals[SIGNAL_COUNT] = { 0 };
 
@@ -335,6 +337,16 @@ mtk_radio_ext_emit_ims_reg_status(
 {
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_IMS_REG_STATUS_CHANGED],
         0, report_type);
+}
+
+void
+mtk_radio_ext_emit_sms_status_report(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len)
+{
+    g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT],
+        0, pdu, pdu_len);
 }
 
 void
@@ -1286,6 +1298,38 @@ mtk_radio_ext_remove_handler(
     }
 }
 
+static
+void
+mtk_radio_ext_ack_sms_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    gbinder_writer_append_bool(args, va_arg(va, gboolean));
+    gbinder_writer_append_int32(args, va_arg(va, gint32));
+}
+
+void
+mtk_radio_ext_ack_sms_status_report(
+    MtkRadioExt* self,
+    gboolean ok)
+{
+    /* acknowledgeLastIncomingGsmSmsEx(serial, success, cause) */
+    mtk_radio_ext_send_untracked(self,
+        MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX,
+        mtk_radio_ext_ack_sms_args, ok, ok ? RADIO_SMS_ACK_FAIL_NONE :
+        RADIO_SMS_ACK_FAIL_UNSPECIFIED_ERROR);
+}
+
+gulong
+mtk_radio_ext_add_sms_status_report_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsReportFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_SMS_STATUS_REPORT_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
 gulong
 mtk_radio_ext_add_ims_reg_status_handler(
     MtkRadioExt* self,
@@ -1381,6 +1425,10 @@ mtk_radio_ext_class_init(
         g_signal_new(SIGNAL_CALL_INFO_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             4, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_STRING);
+    mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT] =
+        g_signal_new(SIGNAL_SMS_STATUS_REPORT_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            2, G_TYPE_POINTER, G_TYPE_UINT);
 }
 
 /*

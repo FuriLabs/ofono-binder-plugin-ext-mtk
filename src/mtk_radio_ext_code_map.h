@@ -24,6 +24,7 @@ typedef enum mtk_radio_req {
     MTK_RADIO_REQ_SET_CALL_INDICATION,
     /* SMS-related request codes */
     MTK_RADIO_REQ_SEND_IMS_SMS_EX,
+    MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX,
     /* WiFi-related request codes */
     MTK_RADIO_REQ_SET_WIFI_ENABLED,
     MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
