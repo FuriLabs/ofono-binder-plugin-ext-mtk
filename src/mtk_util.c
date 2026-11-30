@@ -64,8 +64,8 @@ mtk_util_parse_call_info(
     return FALSE;
 }
 
-char*
-mtk_util_modem_path(
+int
+mtk_util_slot_index(
     const char* slot)
 {
     /* imsSlotN over HIDL, slotN over AIDL */
@@ -76,10 +76,19 @@ mtk_util_modem_path(
         if (g_str_has_prefix(slot, prefixes[i]) &&
             mtk_util_parse_uint(slot + strlen(prefixes[i]), G_MAXINT,
                 &index) && index) {
-            return g_strdup_printf("/ril_%u", index - 1);
+            return (int)(index - 1);
         }
     }
-    return NULL;
+    return -1;
+}
+
+char*
+mtk_util_modem_path(
+    const char* slot)
+{
+    const int index = mtk_util_slot_index(slot);
+
+    return (index >= 0) ? g_strdup_printf("/ril_%d", index) : NULL;
 }
 
 char*
@@ -455,6 +464,141 @@ mtk_util_conf_number_known(
     char digits[CONF_DIGITS_MAX + 1];
 
     return number && mtk_util_conf_digits(number, digits) > 0;
+}
+
+MTK_IMS_BEARER
+mtk_util_ims_bearer(
+    int register_state,
+    int capability,
+    int eireg_wifi)
+{
+    if (register_state != 1) {
+        return MTK_IMS_BEARER_UNKNOWN;
+    }
+    if (!(capability & 0x10)) {
+        return MTK_IMS_BEARER_CELLULAR;
+    }
+    return (eireg_wifi < 0) ? MTK_IMS_BEARER_UNKNOWN :
+        eireg_wifi ? MTK_IMS_BEARER_WIFI : MTK_IMS_BEARER_CELLULAR;
+}
+
+int
+mtk_util_ims_capability_eireg(
+    int capability,
+    const gint32* info,
+    gsize count)
+{
+    /* reg_state, reg_type, ext_info, dereg_cause, ims_retry, rat... */
+    if (!info || count < 6 || info[0] != 1 || info[1] != 0) {
+        return capability;
+    }
+    return mtk_util_ims_capability_wifi(capability, info[5] == 1);
+}
+
+int
+mtk_util_ims_capability_wifi(
+    int capability,
+    gboolean wifi)
+{
+    return wifi ? (capability | 0x10) : (capability & ~0x10);
+}
+
+int
+mtk_util_call_rat_wifi(
+    int domain,
+    int rat)
+{
+    /* domain: 0 CS, 1 IMS; rat: 1 LTE, 2 Wi-Fi */
+    if (domain != 1) {
+        return -1;
+    }
+    return (rat == 2) ? 1 : (rat == 1) ? 0 : -1;
+}
+
+int
+mtk_util_wfc_pdn_wifi(
+    const gint32* values,
+    gsize count,
+    int slot_index)
+{
+    /* state, simIdx: see mtk_util.h */
+    if (!values || count < 2 || slot_index < 0 || values[1] != slot_index) {
+        return -1;
+    }
+    return (values[0] == 1) ? 1 : (values[0] == 0 || values[0] == 2) ? 0 : -1;
+}
+
+gboolean
+mtk_util_eireg_wifi(
+    const gint32* info,
+    gsize count)
+{
+    /* reg_state, reg_type, ext_info, dereg_cause, ims_retry, rat... */
+    return info && count >= 6 && info[0] == 1 && info[1] == 0 &&
+        info[5] == 1;
+}
+
+void
+mtk_util_ims_bearer_state_init(
+    MtkUtilImsBearerState* state)
+{
+    state->reg_state = 0;
+    state->capability = 0;
+    state->eireg_wifi = -1;
+}
+
+static
+MTK_IMS_BEARER
+mtk_util_ims_bearer_state(
+    const MtkUtilImsBearerState* state)
+{
+    return mtk_util_ims_bearer(state->reg_state, state->capability,
+        state->eireg_wifi);
+}
+
+MTK_IMS_BEARER
+mtk_util_ims_bearer_registration(
+    MtkUtilImsBearerState* state,
+    int register_state,
+    int capability)
+{
+    state->reg_state = register_state;
+    state->capability = capability;
+    return mtk_util_ims_bearer_state(state);
+}
+
+MTK_IMS_BEARER
+mtk_util_ims_bearer_eireg(
+    MtkUtilImsBearerState* state,
+    const gint32* info,
+    gsize count)
+{
+    state->eireg_wifi = mtk_util_eireg_wifi(info, count) ? 1 : 0;
+    /* The newer of the two reports wins: see mtk_util.h */
+    state->capability = mtk_util_ims_capability_eireg(state->capability,
+        info, count);
+    return mtk_util_ims_bearer_state(state);
+}
+
+/*
+ * A call over IMS says which bearer IMS is on, as +EIREG does, and is
+ * the newer report when it comes: after an oFono restart the modem sends
+ * +EIREG only on its next change, and the bearer stayed unknown while
+ * calls went over Wi-Fi (MT6835, AIDL, 28 Nov 2026). The Wi-Fi calling
+ * PDN coming up or going down says the same, and is the only report of
+ * it where the modem never sends +EIREG (MT6771T, HIDL 2.0, 28 Nov 2026).
+ */
+MTK_IMS_BEARER
+mtk_util_ims_bearer_wifi(
+    MtkUtilImsBearerState* state,
+    int wifi)
+{
+    if (wifi >= 0) {
+        state->eireg_wifi = wifi;
+        state->capability = mtk_util_ims_capability_wifi(state->capability,
+            wifi);
+    }
+    return mtk_util_ims_bearer_state(state);
 }
 
 /*

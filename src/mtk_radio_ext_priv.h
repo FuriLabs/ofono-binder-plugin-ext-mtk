@@ -51,6 +51,8 @@ struct mtk_radio_ext {
     GBinderLocalObject* voice_indication;
     GUtilIdlePool* pool;
     GHashTable* requests;
+    MtkUtilImsBearerState ims_bearer_state;
+    MTK_IMS_BEARER ims_bearer;
 };
 
 GBinderLocalReply*
@@ -157,6 +159,20 @@ mtk_radio_ext_emit_ims_registration_info(
     MtkRadioExt* self,
     gint register_state,
     gint capability) G_GNUC_INTERNAL;
+
+/* +EIREG (imsRegInfoInd) */
+void
+mtk_radio_ext_handle_eireg(
+    MtkRadioExt* self,
+    const gint32* info,
+    gsize count) G_GNUC_INTERNAL;
+
+/* callRatIndication */
+void
+mtk_radio_ext_handle_call_rat(
+    MtkRadioExt* self,
+    int domain,
+    int rat) G_GNUC_INTERNAL;
 
 void
 mtk_radio_ext_ims_bearer_state_confirm(

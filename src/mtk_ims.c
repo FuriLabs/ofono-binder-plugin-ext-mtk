@@ -86,6 +86,7 @@ typedef struct mtk_ims {
     CmWatch* cm_watch;
     gulong reg_status_id;
     gulong reg_info_id;
+    gulong bearer_id;
     gulong location_id;
     gulong thresholds_id;
     struct ofono_watch* watch;
@@ -456,6 +457,36 @@ mtk_ims_location_request(
  * BinderExtImsInterface
  *==========================================================================*/
 
+/* The bearer is part of the state: say when it changes */
+static
+void
+mtk_ims_bearer_changed(
+    MtkRadioExt* radio,
+    void* user_data)
+{
+    g_signal_emit(THIS(user_data), mtk_ims_signals[SIGNAL_STATE_CHANGED], 0);
+}
+
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+static
+BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY
+mtk_ims_get_registration_technology(
+    BinderExtIms* ext)
+{
+    MtkIms* self = THIS(ext);
+
+    switch (mtk_radio_ext_get_ims_bearer(self->radio_ext)) {
+    case MTK_IMS_BEARER_CELLULAR:
+        return BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_CELLULAR;
+    case MTK_IMS_BEARER_WIFI:
+        return BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_IWLAN;
+    case MTK_IMS_BEARER_UNKNOWN:
+        break;
+    }
+    return BINDER_EXT_IMS_REGISTRATION_TECHNOLOGY_UNKNOWN;
+}
+#endif
+
 static
 BINDER_EXT_IMS_STATE
 mtk_ims_get_state(
@@ -580,6 +611,9 @@ mtk_ims_iface_init(
     iface->set_registration = mtk_ims_set_registration;
     iface->cancel = mtk_ims_cancel;
     iface->add_state_handler = mtk_ims_add_state_handler;
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
+    iface->get_registration_technology = mtk_ims_get_registration_technology;
+#endif
 }
 
 /*==========================================================================*
@@ -616,6 +650,8 @@ mtk_ims_new(
             self->radio_ext, mtk_ims_reg_status_changed, self);
         self->reg_info_id = mtk_radio_ext_add_ims_registration_info_handler(
             self->radio_ext, mtk_ims_registration_info_changed, self);
+        self->bearer_id = mtk_radio_ext_add_ims_bearer_handler(
+            self->radio_ext, mtk_ims_bearer_changed, self);
         self->location_id = mtk_radio_ext_add_location_request_handler(
             self->radio_ext, mtk_ims_location_request, self);
         self->thresholds_id = mtk_radio_ext_add_rssi_thresholds_handler(
@@ -642,6 +678,7 @@ mtk_ims_finalize(
     cm_watch_free(self->cm_watch);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->bearer_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->location_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->thresholds_id);
     mtk_radio_ext_unref(self->radio_ext);

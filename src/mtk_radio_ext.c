@@ -69,6 +69,7 @@ enum mtk_radio_ext_signal {
     SIGNAL_NEW_SMS,
     SIGNAL_LOCATION_REQUEST,
     SIGNAL_RSSI_THRESHOLDS,
+    SIGNAL_IMS_BEARER_CHANGED,
     SIGNAL_COUNT
 };
 
@@ -81,6 +82,7 @@ enum mtk_radio_ext_signal {
 #define SIGNAL_NEW_SMS_NAME                       "mtk-radio-ext-new-sms"
 #define SIGNAL_LOCATION_REQUEST_NAME              "mtk-radio-ext-location-request"
 #define SIGNAL_RSSI_THRESHOLDS_NAME               "mtk-radio-ext-rssi-thresholds"
+#define SIGNAL_IMS_BEARER_CHANGED_NAME            "mtk-radio-ext-ims-bearer-changed"
 
 static guint mtk_radio_ext_signals[SIGNAL_COUNT] = { 0 };
 
@@ -430,12 +432,65 @@ mtk_radio_ext_emit_new_sms(
         pdu, pdu_len);
 }
 
+static
+const char*
+mtk_radio_ext_ims_bearer_name(
+    MTK_IMS_BEARER bearer)
+{
+    switch (bearer) {
+    case MTK_IMS_BEARER_CELLULAR:
+        return "cellular";
+    case MTK_IMS_BEARER_WIFI:
+        return "wifi";
+    case MTK_IMS_BEARER_UNKNOWN:
+        break;
+    }
+    return "unknown";
+}
+
+static
+void
+mtk_radio_ext_set_ims_bearer(
+    MtkRadioExt* self,
+    MTK_IMS_BEARER bearer)
+{
+    if (self->ims_bearer != bearer) {
+        DBG("%s: IMS bearer %s", self->slot,
+            mtk_radio_ext_ims_bearer_name(bearer));
+        self->ims_bearer = bearer;
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_IMS_BEARER_CHANGED],
+            0);
+    }
+}
+
+void
+mtk_radio_ext_handle_eireg(
+    MtkRadioExt* self,
+    const gint32* info,
+    gsize count)
+{
+    mtk_radio_ext_set_ims_bearer(self, mtk_util_ims_bearer_eireg(
+        &self->ims_bearer_state, info, count));
+}
+
+void
+mtk_radio_ext_handle_call_rat(
+    MtkRadioExt* self,
+    int domain,
+    int rat)
+{
+    mtk_radio_ext_set_ims_bearer(self, mtk_util_ims_bearer_wifi(
+        &self->ims_bearer_state, mtk_util_call_rat_wifi(domain, rat)));
+}
+
 void
 mtk_radio_ext_emit_ims_registration_info(
     MtkRadioExt* self,
     gint register_state,
     gint capability)
 {
+    mtk_radio_ext_set_ims_bearer(self, mtk_util_ims_bearer_registration(
+        &self->ims_bearer_state, register_state, capability));
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_IMS_REGISTRATION_INFO_CHANGED],
         0, register_state, capability);
 }
@@ -668,6 +723,12 @@ mtk_radio_ext_mwi_ints(
     g_string_free(buf, TRUE);
 
     /* Report flag, level count, then the levels. Extra values are ignored. */
+    if (id == MTK_RADIO_MWI_IND_ON_WFC_PDN_STATE_CHANGED) {
+        mtk_radio_ext_set_ims_bearer(self, mtk_util_ims_bearer_wifi(
+            &self->ims_bearer_state, mtk_util_wfc_pdn_wifi(values, count,
+            mtk_util_slot_index(self->slot))));
+    }
+
     if (id == MTK_RADIO_MWI_IND_ON_WIFI_MONITORING_THRESHOULD_CHANGED) {
         if (count >= 2 && values[1] >= 0 && (guint)values[1] <= count - 2) {
             g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_RSSI_THRESHOLDS],
@@ -1897,6 +1958,23 @@ mtk_radio_ext_add_rssi_thresholds_handler(
         SIGNAL_RSSI_THRESHOLDS_NAME, G_CALLBACK(handler), user_data) : 0;
 }
 
+MTK_IMS_BEARER
+mtk_radio_ext_get_ims_bearer(
+    MtkRadioExt* self)
+{
+    return G_LIKELY(self) ? self->ims_bearer : MTK_IMS_BEARER_UNKNOWN;
+}
+
+gulong
+mtk_radio_ext_add_ims_bearer_handler(
+    MtkRadioExt* self,
+    MtkRadioExtImsBearerFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_IMS_BEARER_CHANGED_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
 /*==========================================================================*
  * Internals
  *==========================================================================*/
@@ -1945,6 +2023,7 @@ mtk_radio_ext_init(
     self->pool = gutil_idle_pool_new();
     self->requests = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
         mtk_radio_ext_request_destroy);
+    mtk_util_ims_bearer_state_init(&self->ims_bearer_state);
 }
 
 static
@@ -1957,6 +2036,9 @@ mtk_radio_ext_class_init(
         g_signal_new(SIGNAL_IMS_REG_STATUS_CHANGED_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             1, G_TYPE_UINT);
+    mtk_radio_ext_signals[SIGNAL_IMS_BEARER_CHANGED] =
+        g_signal_new(SIGNAL_IMS_BEARER_CHANGED_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
     mtk_radio_ext_signals[SIGNAL_IMS_REGISTRATION_INFO_CHANGED] =
         g_signal_new(SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
