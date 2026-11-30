@@ -188,19 +188,17 @@ mtk_ims_sms_gsm_message(
     GBinderWriter* writer,
     RadioGsmSmsMessage* msg,
     const unsigned char* pdu,
-    int pdu_len,
     int tpdu_len,
     const GBinderParent* parent)
 {
     char* tpdu;
-    int smsc_len = pdu_len - tpdu_len;
     guint msg_index;
 
     binder_copy_hidl_string(writer, &msg->smscPdu, NULL);
 
     msg->pdu.len = tpdu_len * 2;
     tpdu = gbinder_writer_malloc(writer, msg->pdu.len + 1);
-    ofono_encode_hex(pdu + smsc_len, tpdu_len, tpdu);
+    ofono_encode_hex(pdu, tpdu_len, tpdu);
     msg->pdu.data.str = tpdu;
     DBG("PDU: %s", tpdu);
 
@@ -214,7 +212,6 @@ static void
 mtk_radio_ext_hidl_sms_ims_message(
     GBinderWriter* writer,
     const unsigned char* pdu,
-    int pdu_len,
     int tpdu_len)
 {
     RadioImsSmsMessage* ims = gbinder_writer_new0(writer, RadioImsSmsMessage);
@@ -231,7 +228,7 @@ mtk_radio_ext_hidl_sms_ims_message(
     gbinder_writer_append_buffer_object_with_parent(writer, NULL, 0, &parent);
 
     parent.offset = G_STRUCT_OFFSET(RadioImsSmsMessage, gsmMessage.data.ptr);
-    mtk_ims_sms_gsm_message(writer, gsm, pdu, pdu_len, tpdu_len, &parent);
+    mtk_ims_sms_gsm_message(writer, gsm, pdu, tpdu_len, &parent);
 }
 
 static void
@@ -243,7 +240,7 @@ mtk_radio_ext_hidl_set_wifi_enabled_args(
     guint32 is_wifi_enabled = va_arg(va, guint32);
     guint32 is_flight_mode_on = va_arg(va, guint32);
 
-    gbinder_writer_append_hidl_string(args, ifname);
+    gbinder_writer_append_hidl_string_copy(args, ifname);
     gbinder_writer_append_int32(args, is_wifi_enabled);
     gbinder_writer_append_int32(args, is_flight_mode_on);
 }
@@ -260,15 +257,15 @@ mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args(
     const char* dns_count = va_arg(va, const char*);
     const char* dns_servers = va_arg(va, const char*);
 
-    gbinder_writer_append_hidl_string(args, if_name);
-    gbinder_writer_append_hidl_string(args, ipv4_addr);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, if_name);
+    gbinder_writer_append_hidl_string_copy(args, ipv4_addr);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(ipv4_prefix_len));
     gbinder_writer_append_int32(args, 0);
-    gbinder_writer_append_hidl_string(args, ipv4_gateway);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, ipv4_gateway);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(dns_count));
-    gbinder_writer_append_hidl_string(args, dns_servers);
+    gbinder_writer_append_hidl_string_copy(args, dns_servers);
 }
 
 static void
@@ -294,9 +291,18 @@ mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
         dnsServers
     };
     gssize count = sizeof(data) / sizeof(data[0]);
+    gssize i;
 
     DBG("ifName: %s, ipv4Addr: %s, ipv4PrefixLen: %s, ipv4Gateway: %s, dnsCount: %s, dnsServers: %s",
         ifName, ipv4Addr, ipv4PrefixLen, ipv4Gateway, dnsCount, dnsServers);
+
+    /*
+     * The vector only points at the strings, and the transaction goes out
+     * after we return: two of them are on the caller's stack.
+     */
+    for (i = 0; i < count; i++) {
+        data[i] = gbinder_writer_strdup(args, data[i]);
+    }
     gbinder_writer_append_hidl_string_vec(args, data, count);
 }
 
@@ -385,6 +391,49 @@ mtk_radio_ext_hidl_handle_indication(
     return TRUE;
 }
 
+/*
+ * gbinder_reader_read_hidl_struct() only checks the outer buffer. Make sure
+ * that the strings it points to are in the transaction and NUL terminated.
+ */
+static
+gboolean
+mtk_radio_ext_hidl_strings_valid(
+    GBinderReader* reader,
+    const GBinderHidlString* const* strings,
+    guint count)
+{
+    GPtrArray* buffers = g_ptr_array_new_with_free_func((GDestroyNotify)
+        gbinder_buffer_free);
+    GBinderBuffer* buf;
+    gboolean valid = TRUE;
+    guint i, k;
+
+    while ((buf = gbinder_reader_read_buffer(reader)) != NULL) {
+        g_ptr_array_add(buffers, buf);
+    }
+
+    for (i = 0; i < count && valid; i++) {
+        const GBinderHidlString* s = strings[i];
+
+        if (s->data.str) {
+            const gsize addr = (gsize)s->data.str;
+
+            valid = FALSE;
+            for (k = 0; k < buffers->len && !valid; k++) {
+                const GBinderBuffer* b = g_ptr_array_index(buffers, k);
+                const gsize start = (gsize)b->data;
+
+                valid = addr >= start && addr - start < b->size &&
+                    s->len < b->size - (addr - start) &&
+                    !s->data.str[s->len];
+            }
+        }
+    }
+
+    g_ptr_array_free(buffers, TRUE);
+    return valid;
+}
+
 static const IncomingCallNotification*
 mtk_radio_ext_hidl_read_incoming_call_notification(
     MtkRadioExt* self,
@@ -396,6 +445,18 @@ mtk_radio_ext_hidl_read_incoming_call_notification(
     gbinder_reader_copy(&reader, args);
     notification = gbinder_reader_read_hidl_struct(&reader, IncomingCallNotification);
     if (notification) {
+        const GBinderHidlString* strings[] = {
+            &notification->callId, &notification->number,
+            &notification->type, &notification->callMode,
+            &notification->seqNo, &notification->redirectNumber,
+            &notification->toNumber
+        };
+
+        if (!mtk_radio_ext_hidl_strings_valid(&reader, strings,
+            G_N_ELEMENTS(strings))) {
+            ofono_warn("%s: malformed IncomingCallNotification", self->slot);
+            return NULL;
+        }
         DBG("%s: IncomingCallNotification callId:%s number:%s type:%s\n"
             "callMode:%s seqNo:%s redirectNumber:%s toNumber:%s",
             self->slot,
@@ -524,11 +585,11 @@ mtk_radio_ext_hidl_handle_ims_reg_info_ind(
     const GBinderReader* args)
 {
     GBinderReader reader;
-    gsize count = 0, size = 0;
+    gsize count = 0;
     const gint32* vals;
 
     gbinder_reader_copy(&reader, args);
-    vals = gbinder_reader_read_hidl_vec(&reader, &count, &size);
+    vals = gbinder_reader_read_hidl_vec1(&reader, &count, sizeof(gint32));
     if (vals && count >= 7) {
         DBG("%s: IMS registration info indication (imsRegInfoInd):"
             " reg state: %d, reg type: %d, ext info: %d, dereg cause: %d, ims retry: %d, rat: %d, sip uri type: %d",
