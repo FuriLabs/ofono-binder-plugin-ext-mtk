@@ -547,8 +547,7 @@ mtk_radio_ext_result_response(
     const GBinderReader* args)
 {
     MtkRadioExt* self = req->radio;
-    MtkRadioExtResultRequest* result_req = G_CAST(req,
-        MtkRadioExtResultRequest, base);
+    MtkRadioExtResultRequest* result_req = (MtkRadioExtResultRequest*)req;
 
     if (result_req->complete) {
         // responses without RadioResponseInfo get discarded earlier
@@ -564,8 +563,7 @@ mtk_radio_ext_sms_result_response(
     const GBinderReader* args)
 {
     MtkRadioExt* self = req->radio;
-    MtkRadioExtSmsResultRequest* sms_req = G_CAST(req,
-        MtkRadioExtSmsResultRequest, base);
+    MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
     guint msg_ref = 0;
     gint err = 0;
 
