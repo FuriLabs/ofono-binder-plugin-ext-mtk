@@ -849,6 +849,10 @@ mtk_radio_ext_send_untracked(
         GBinderWriter writer;
         va_list va;
 
+        if (req_code < 0) {
+            DBG("%s: request %d isn't supported here", self->slot, req_id);
+            return;
+        }
         if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
             aidl_iface == MTK_AIDL_VOICE && self->voice_client) {
             client = self->voice_client;
