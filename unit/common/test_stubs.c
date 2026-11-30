@@ -15,6 +15,7 @@
 
 #include "test_radio_ext.h"
 #include "binder_util.h"
+#include "cm_dbus.h"
 #include "nm_dbus.h"
 
 #include <ofono/log.h>
@@ -32,6 +33,13 @@ TestRequestState test_request;
 const char* test_wifi_interface = "";
 int test_nm_initialized;
 int test_nm_freed;
+gboolean test_nm_found = TRUE;
+int test_cm_created;
+int test_cm_live;
+
+static CmWatchFunc test_cm_func;
+static CmWifiFunc test_cm_wifi_func;
+static void* test_cm_data;
 
 void
 ofono_debug(
@@ -53,11 +61,13 @@ property_get(
     char* value,
     const char* default_value)
 {
-    /* Like the real thing, this may fill PROP_VALUE_MAX bytes */
-    const size_t len = MIN(strlen(test_wifi_interface), PROP_VALUE_MAX - 1);
+    /* Like the real thing: the default when empty, at most PROP_VALUE_MAX */
+    const char* str = test_wifi_interface[0] ? test_wifi_interface :
+        default_value ? default_value : "";
+    const size_t len = MIN(strlen(str), PROP_VALUE_MAX - 1);
 
     /* memcpy, because the sanitizers see through it */
-    memcpy(value, test_wifi_interface, len);
+    memcpy(value, str, len);
     value[len] = 0;
     return (int)len;
 }
@@ -69,10 +79,16 @@ nm_initialize(
     void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len,
         const char* ipv4_gateway, guint32 dns_count, const char* dns_servers,
         void* user_data),
+    CmWifiFunc wifi_callback,
     void* user_data)
 {
     test_nm_initialized++;
-    return TRUE;
+    if (test_nm_found) {
+        test_cm_func = callback;
+        test_cm_wifi_func = wifi_callback;
+        test_cm_data = user_data;
+    }
+    return test_nm_found;
 }
 
 void
@@ -80,6 +96,65 @@ nm_info_free(
     NMInfo* nm_info)
 {
     test_nm_freed++;
+    test_cm_func = NULL;
+    test_cm_wifi_func = NULL;
+}
+
+/* A watch is a copy of its interface name */
+CmWatch*
+cm_watch_new(
+    const char* ifname,
+    CmWatchFunc func,
+    CmWifiFunc wifi_func,
+    void* user_data)
+{
+    test_cm_created++;
+    test_cm_live++;
+    test_cm_func = func;
+    test_cm_wifi_func = wifi_func;
+    test_cm_data = user_data;
+    return (CmWatch*)g_strdup(ifname);
+}
+
+void
+cm_watch_free(
+    CmWatch* watch)
+{
+    if (watch) {
+        test_cm_live--;
+        test_cm_func = NULL;
+        test_cm_wifi_func = NULL;
+        g_free(watch);
+    }
+}
+
+void
+test_cm_address(
+    const char* addr)
+{
+    g_assert(test_cm_func);
+    test_cm_func(addr, 24, "192.168.1.1", 1, "192.168.1.1", test_cm_data);
+}
+
+void
+test_cm_wifi(
+    const char* ssid,
+    const char* bssid,
+    guint strength)
+{
+    g_assert(test_cm_wifi_func);
+    if (ssid) {
+        CmWifi wifi;
+
+        wifi.ssid = ssid;
+        wifi.bssid = bssid;
+        wifi.mtu = 1500;
+        wifi.mac = "a2:37:5a:4d:cd:76";
+        wifi.strength = strength;
+        test_cm_wifi_func(&wifi, test_cm_data);
+    } else {
+        test_cm_wifi_func(NULL, test_cm_data);
+    }
 }
 
 /*==========================================================================*

@@ -12,9 +12,14 @@
  */
 
 #include "mtk_util.h"
+#include "mtk_radio_ext.h"
+#include "mtk_radio_ext_types.h"
+
+#include <glib/gstdio.h>
 
 #include <arpa/inet.h>
 #include <string.h>
+#include <unistd.h>
 
 static
 void
@@ -133,7 +138,7 @@ test_dns(void)
     guint32 count = 0;
     char* dns = mtk_util_dns_servers(v, &count);
 
-    g_assert_cmpstr(dns, == ,"8.8.8.8, 1.1.1.1");
+    g_assert_cmpstr(dns, == ,"8.8.8.8,1.1.1.1");
     g_assert_cmpuint(count, == ,2);
     g_free(dns);
 
@@ -148,6 +153,76 @@ test_dns(void)
 
     g_variant_unref(v);
     g_variant_unref(wrong);
+}
+
+static
+void
+test_quote_dns(void)
+{
+    static const struct {
+        const char* in;
+        const char* out;
+    } tests[] = {
+        { "192.168.1.1", "\"192.168.1.1\"" },
+        { "192.168.1.1,9.9.9.9", "\"192.168.1.1\",\"9.9.9.9\"" },
+        { " 8.8.8.8 ,, 1.1.1.1,", "\"8.8.8.8\",\"1.1.1.1\"" },
+        { "", "\"\"" },
+        { ",", "\"\"" },
+        { NULL, "\"\"" }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(tests); i++) {
+        char* quoted = mtk_util_quote_dns_servers(tests[i].in);
+
+        g_assert_cmpstr(quoted, == ,tests[i].out);
+        g_free(quoted);
+    }
+}
+
+static
+void
+test_dns_connman(void)
+{
+    /* ConnMan's strings, IPv6 and all; the modem takes IPv4 */
+    static const char* servers[] = { "192.168.1.1", "fd00::1", "9.9.9.9",
+        "not an address" };
+    GVariant* v = g_variant_ref_sink(g_variant_new_strv(servers,
+        G_N_ELEMENTS(servers)));
+    GVariant* none = g_variant_ref_sink(g_variant_new_strv(servers + 1, 1));
+    guint32 count = 0;
+    char* dns = mtk_util_dns_servers(v, &count);
+
+    g_assert_cmpstr(dns, == ,"192.168.1.1,9.9.9.9");
+    g_assert_cmpuint(count, == ,2);
+    g_free(dns);
+
+    count = 7;
+    dns = mtk_util_dns_servers(none, &count);
+    g_assert_cmpstr(dns, == ,"");
+    g_assert_cmpuint(count, == ,0);
+    g_free(dns);
+
+    g_variant_unref(v);
+    g_variant_unref(none);
+}
+
+static
+void
+test_prefix_len(void)
+{
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.0"), == ,24);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.240.0"), == ,20);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.255"), == ,32);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("128.0.0.0"), == ,1);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("0.0.0.0"), == ,0);
+
+    /* Not netmasks */
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.0.255.0"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.1"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("24"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len(""), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len(NULL), == ,0);
 }
 
 static
@@ -189,6 +264,121 @@ test_emergency_number(void)
     g_assert(!mtk_util_is_emergency_number(NULL));
 }
 
+/* Laid out like the real thing, DOCTYPE and comments and all */
+static const char test_mbpi[] =
+    "<?xml version=\"1.0\"?>\n"
+    "<!-- -*- Mode: XML -*- -->\n"
+    "<!DOCTYPE serviceproviders SYSTEM \"serviceproviders.2.dtd\">\n"
+    "<serviceproviders format=\"2.0\">\n"
+    "<!-- Germany -->\n"
+    "<country code=\"de\">\n"
+    "\t<provider><name>D1</name><gsm>\n"
+    "\t\t<network-id mcc=\"262\" mnc=\"01\"/>\n"
+    "\t\t<apn value=\"internet.t-mobile\"><usage type=\"internet\"/></apn>\n"
+    "\t</gsm></provider>\n"
+    "</country>\n"
+    "<!-- Netherlands -->\n"
+    "<country code=\"nl\">\n"
+    "\t<provider><name>Example</name><gsm>\n"
+    "\t\t<network-id mcc=\"204\" mnc=\"16\"/>\n"
+    "\t\t<network-id mcc=\"204\" mnc=\"20\"/>\n"
+    "\t</gsm></provider>\n"
+    "</country>\n"
+    "<network-id mcc=\"901\" mnc=\"01\"/>\n"
+    "<!-- Not a country code -->\n"
+    "<country code=\"xyz\">\n"
+    "\t<provider><gsm><network-id mcc=\"999\" mnc=\"01\"/></gsm>"
+    "</provider>\n"
+    "</country>\n"
+    "</serviceproviders>\n";
+
+static
+char*
+write_mbpi(
+    const char* text,
+    gssize len)
+{
+    GError* error = NULL;
+    char* path = NULL;
+    const int fd = g_file_open_tmp("unit_util_mbpi_XXXXXX.xml", &path,
+        &error);
+
+    g_assert_no_error(error);
+    g_assert_cmpint(fd, >= ,0);
+    close(fd);
+    g_assert(g_file_set_contents(path, text, len, &error));
+    g_assert_no_error(error);
+    return path;
+}
+
+static
+void
+assert_country(
+    const char* database,
+    const char* mcc,
+    const char* expected)
+{
+    char* country = mtk_util_country_for_mcc(database, mcc);
+
+    g_assert_cmpstr(country, == ,expected);
+    g_free(country);
+}
+
+static
+void
+test_country(void)
+{
+    char* path = write_mbpi(test_mbpi, -1);
+    const char* cut;
+
+    /* In upper case, from wherever the network is listed */
+    assert_country(path, "204", "NL");
+    assert_country(path, "262", "DE");
+
+    /* Not listed, not under a country, under no proper one */
+    assert_country(path, "310", NULL);
+    assert_country(path, "901", NULL);
+    assert_country(path, "999", NULL);
+
+    /* Not an MCC */
+    assert_country(path, NULL, NULL);
+    assert_country(path, "", NULL);
+    assert_country(path, "20", NULL);
+    assert_country(path, "2041", NULL);
+    assert_country(path, "2a4", NULL);
+
+    /* No database */
+    assert_country(NULL, "204", NULL);
+    assert_country("/nonexistent/serviceproviders.xml", "204", NULL);
+    g_unlink(path);
+    g_free(path);
+
+    /* Cut off inside the Netherlands: found, and nothing after it */
+    cut = strstr(test_mbpi, "mcc=\"204\" mnc=\"20\"");
+    g_assert(cut);
+    path = write_mbpi(test_mbpi, cut - test_mbpi);
+    assert_country(path, "204", "NL");
+    assert_country(path, "999", NULL);
+    g_unlink(path);
+    g_free(path);
+}
+
+static
+void
+test_wfc_preference(void)
+{
+    g_assert_cmpuint(mtk_util_wfc_preference("wifi"), == ,
+        WFC_PREFERENCE_WIFI_PREFERRED);
+    g_assert_cmpuint(mtk_util_wfc_preference("cellular"), == ,
+        WFC_PREFERENCE_CELLULAR_PREFERRED);
+    g_assert_cmpuint(mtk_util_wfc_preference("wifi-only"), == ,
+        WFC_PREFERENCE_WIFI_ONLY);
+    g_assert_cmpuint(mtk_util_wfc_preference(NULL), == ,WFC_PREFERENCE_NONE);
+    g_assert_cmpuint(mtk_util_wfc_preference(""), == ,WFC_PREFERENCE_NONE);
+    g_assert_cmpuint(mtk_util_wfc_preference("WiFi"), == ,
+        WFC_PREFERENCE_NONE);
+}
+
 int
 main(
     int argc,
@@ -202,7 +392,12 @@ main(
     g_test_add_func("/util/modem_path", test_modem_path);
     g_test_add_func("/util/at_text", test_at_text);
     g_test_add_func("/util/dns", test_dns);
+    g_test_add_func("/util/dns_connman", test_dns_connman);
+    g_test_add_func("/util/quote_dns", test_quote_dns);
+    g_test_add_func("/util/prefix_len", test_prefix_len);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     g_test_add_func("/util/emergency_number", test_emergency_number);
+    g_test_add_func("/util/country", test_country);
+    g_test_add_func("/util/wfc_preference", test_wfc_preference);
     return g_test_run();
 }

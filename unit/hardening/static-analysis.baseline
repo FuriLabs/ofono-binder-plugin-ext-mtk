@@ -109,6 +109,8 @@ flawfinder: src/mtk_radio_ext_aidl.c: [1] (buffer) strlen
   why: used on NUL terminated strings only (string16s from the reader)
 flawfinder: src/mtk_radio_ext_hidl.c: [1] (buffer) strlen
   why: used on NUL terminated strings only
+flawfinder: src/mtk_radio_ext_hidl.c: [2] (buffer) memcpy
+  why: copies the vec's n int32s into a buffer of n + 1 from g_new, which checks the size
 flawfinder: src/mtk_radio_ext_hidl.c: [2] (integer) atoi
   why: the legacy setWifiIpAddress turns back into numbers the prefix length and DNS count we printed with %u ourselves
 flawfinder: src/mtk_util.c: [1] (buffer) strlen
