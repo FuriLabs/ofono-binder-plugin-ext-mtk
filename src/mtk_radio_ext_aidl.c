@@ -844,6 +844,98 @@ mtk_radio_ext_aidl_handle_call_rat_indication(
 }
 
 static gboolean
+mtk_radio_ext_aidl_handle_econf_result(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    /* confCallId, op, num, result, cause, joinedCallId */
+    char** data = mtk_radio_ext_aidl_read_string_list(self, args, 6);
+
+    mtk_radio_ext_emit_econf(self, data[0], data[1], data[3], data[5]);
+    g_strfreev(data);
+    return TRUE;
+}
+
+/*
+ * imsConferenceInfoIndication(int, ImsConfParticipant[]): each party is a
+ * non-null marker and a parcelable, its size in front, holding user_addr,
+ * end_point, entity, display_text and status. A list that doesn't parse to
+ * the end is dropped: a partial one would end calls that are still up.
+ */
+static gboolean
+mtk_radio_ext_aidl_handle_conf_info(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    GBinderReader reader;
+    guint count = 0, n = 0, i;
+    char** addrs;
+    char** statuses;
+
+    gbinder_reader_copy(&reader, args);
+    if (!mtk_radio_ext_aidl_read_array_count(&reader, &count)) {
+        DBG("%s: failed to parse imsConferenceInfoIndication", self->slot);
+        return TRUE;
+    }
+    addrs = g_new0(char*, count + 1);
+    statuses = g_new0(char*, count + 1);
+    for (i = 0; i < count; i++) {
+        gint32 non_null = 0, size = 0;
+        gsize start, used;
+        char* field[5];
+
+        if (!gbinder_reader_read_int32(&reader, &non_null)) {
+            break;
+        }
+        if (!non_null) {
+            continue;
+        }
+        start = gbinder_reader_bytes_read(&reader);
+        if (!gbinder_reader_read_int32(&reader, &size) || size < 4) {
+            break;
+        }
+        for (guint k = 0; k < G_N_ELEMENTS(field); k++) {
+            field[k] = gbinder_reader_read_string16(&reader);
+        }
+        addrs[n] = field[0];
+        statuses[n] = field[4];
+        n++;
+        g_free(field[1]);
+        g_free(field[2]);
+        g_free(field[3]);
+
+        /* Fields a later version may have added */
+        used = gbinder_reader_bytes_read(&reader) - start;
+        if (used > (gsize)size) {
+            break;
+        }
+        for (; used + 4 <= (gsize)size; used += 4) {
+            gint32 skip;
+
+            if (!gbinder_reader_read_int32(&reader, &skip)) {
+                break;
+            }
+        }
+        if (used != (gsize)size) {
+            break;
+        }
+    }
+    if (i == count) {
+        mtk_radio_ext_emit_conf_info(self, (const char* const*)addrs,
+            (const char* const*)statuses, n);
+    } else {
+        DBG("%s: malformed imsConferenceInfoIndication", self->slot);
+    }
+    for (i = 0; i <= count; i++) {
+        g_free(addrs[i]);
+        g_free(statuses[i]);
+    }
+    g_free(addrs);
+    g_free(statuses);
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_aidl_handle_ims_registration_info(
     MtkRadioExt* self,
     const GBinderReader* args)
@@ -1001,6 +1093,10 @@ mtk_radio_ext_aidl_handle_ims_indication(
         return mtk_radio_ext_aidl_handle_call_rat_indication(self, args);
     case IMS_RADIO_IND_IMS_REGISTRATION_INFO:
         return mtk_radio_ext_aidl_handle_ims_registration_info(self, args);
+    case IMS_RADIO_IND_ECONF_RESULT_INDICATION:
+        return mtk_radio_ext_aidl_handle_econf_result(self, args);
+    case IMS_RADIO_IND_IMS_CONFERENCE_INFO_INDICATION:
+        return mtk_radio_ext_aidl_handle_conf_info(self, args);
     case IMS_RADIO_IND_SPEECH_CODEC_INFO_INDICATION:
         return mtk_radio_ext_aidl_handle_speech_codec_info_indication(self, args);
     case IMS_RADIO_IND_IMS_CFG_FEATURE_CHANGED:
