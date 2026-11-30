@@ -487,6 +487,27 @@ mtk_ims_get_registration_technology(
 }
 #endif
 
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 3
+/* The preference from the slot's configuration, which the modem is given */
+static
+BINDER_EXT_IMS_WFC_PREFERENCE
+mtk_ims_get_wfc_preference(
+    BinderExtIms* ext)
+{
+    switch (THIS(ext)->wfc_preference) {
+    case WFC_PREFERENCE_WIFI_PREFERRED:
+        return BINDER_EXT_IMS_WFC_PREFERENCE_WLAN_PREFERRED;
+    case WFC_PREFERENCE_CELLULAR_PREFERRED:
+        return BINDER_EXT_IMS_WFC_PREFERENCE_CELLULAR_PREFERRED;
+    case WFC_PREFERENCE_WIFI_ONLY:
+        return BINDER_EXT_IMS_WFC_PREFERENCE_WLAN_ONLY;
+    default:
+        break;
+    }
+    return BINDER_EXT_IMS_WFC_PREFERENCE_UNKNOWN;
+}
+#endif
+
 static
 BINDER_EXT_IMS_STATE
 mtk_ims_get_state(
@@ -613,6 +634,10 @@ mtk_ims_iface_init(
     iface->add_state_handler = mtk_ims_add_state_handler;
 #if BINDER_EXT_IMS_INTERFACE_VERSION >= 2
     iface->get_registration_technology = mtk_ims_get_registration_technology;
+#endif
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 3
+    iface->flags |= BINDER_EXT_IMS_INTERFACE_FLAG_WFC_PREFERENCE_SUPPORT;
+    iface->get_wfc_preference = mtk_ims_get_wfc_preference;
 #endif
 }
 
