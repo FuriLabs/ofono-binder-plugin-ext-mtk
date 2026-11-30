@@ -143,6 +143,11 @@ mtk_radio_ext_set_ims_cfg(
     GDestroyNotify destroy,
     void* user_data);
 
+/* Asks for the IMS registration state, reported as an indication */
+void
+mtk_radio_ext_query_ims_registration(
+    MtkRadioExt* self);
+
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,

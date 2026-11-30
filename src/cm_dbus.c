@@ -40,7 +40,15 @@ struct cm_watch {
     guint services_changed;
     guint property_changed;
     CmWatchFunc func;
+    CmWifiFunc wifi_func;
     void* user_data;
+    /* The service the interface is connected with, NULL if none */
+    char* path;
+    char* ssid;
+    char* bssid;
+    guint mtu;
+    char* mac;
+    guint strength;
     /* What the function was last told, all NULL and 0 before that */
     char* addr;
     guint32 prefix_len;
@@ -128,49 +136,146 @@ cm_watch_is_ours(
 
 static
 void
+cm_watch_notify_wifi(
+    CmWatch* self)
+{
+    if (self->wifi_func) {
+        if (self->path) {
+            CmWifi wifi;
+
+            wifi.ssid = self->ssid ? self->ssid : "";
+            wifi.bssid = self->bssid ? self->bssid : "";
+            wifi.mtu = self->mtu;
+            wifi.mac = self->mac ? self->mac : "";
+            wifi.strength = self->strength;
+            self->wifi_func(&wifi, self->user_data);
+        } else {
+            self->wifi_func(NULL, self->user_data);
+        }
+    }
+}
+
+static
+void
+cm_watch_report_wifi(
+    CmWatch* self,
+    char* path,
+    char* ssid,
+    char* bssid,
+    guint mtu,
+    char* mac,
+    guint strength)
+{
+    /* Takes the strings */
+    if (g_strcmp0(path, self->path) || g_strcmp0(ssid, self->ssid) ||
+        g_strcmp0(bssid, self->bssid) || mtu != self->mtu ||
+        g_strcmp0(mac, self->mac) || strength != self->strength) {
+        g_free(self->path);
+        g_free(self->ssid);
+        g_free(self->bssid);
+        g_free(self->mac);
+        self->path = path;
+        self->ssid = ssid;
+        self->bssid = bssid;
+        self->mtu = mtu;
+        self->mac = mac;
+        self->strength = strength;
+        DBG("%s: %s %s, strength %u", self->ifname, path ? path : "none",
+            bssid ? bssid : "", strength);
+        cm_watch_notify_wifi(self);
+    } else {
+        g_free(path);
+        g_free(ssid);
+        g_free(bssid);
+        g_free(mac);
+    }
+}
+
+static
+void
+cm_watch_report_wifi_none(
+    CmWatch* self)
+{
+    cm_watch_report_wifi(self, NULL, NULL, NULL, 0, NULL, 0);
+}
+
+/* What the modem needs to know of our connected service */
+static
+void
+cm_watch_service(
+    CmWatch* self,
+    const char* path,
+    GVariant* props)
+{
+    GVariant* ethernet = g_variant_lookup_value(props, "Ethernet",
+        G_VARIANT_TYPE_VARDICT);
+    GVariant* ipv4 = g_variant_lookup_value(props, "IPv4",
+        G_VARIANT_TYPE_VARDICT);
+    GVariant* ns = g_variant_lookup_value(props, "Nameservers",
+        G_VARIANT_TYPE_STRING_ARRAY);
+    char* addr = cm_watch_dict_string(ipv4, "Address");
+    guint16 mtu = 0;
+    guint8 strength = 0;
+
+    g_variant_lookup(props, "Strength", "y", &strength);
+    if (ethernet) {
+        g_variant_lookup(ethernet, "MTU", "q", &mtu);
+    }
+    cm_watch_report_wifi(self, g_strdup(path),
+        cm_watch_dict_string(props, "Name"),
+        cm_watch_dict_string(props, "BSSID"), mtu,
+        cm_watch_dict_string(ethernet, "Address"), strength);
+
+    if (addr) {
+        char* netmask = cm_watch_dict_string(ipv4, "Netmask");
+        guint32 dns_count = 0;
+        char* dns = mtk_util_dns_servers(ns, &dns_count);
+
+        cm_watch_report(self, addr, mtk_util_ipv4_prefix_len(netmask),
+            cm_watch_dict_string(ipv4, "Gateway"), dns, dns_count);
+        g_free(netmask);
+    } else {
+        /* No IPv4 address yet */
+        cm_watch_report_none(self);
+    }
+
+    if (ns) {
+        g_variant_unref(ns);
+    }
+    if (ipv4) {
+        g_variant_unref(ipv4);
+    }
+    if (ethernet) {
+        g_variant_unref(ethernet);
+    }
+}
+
+static
+void
 cm_watch_services(
     CmWatch* self,
     GVariant* services)
 {
     GVariantIter iter;
+    const char* path;
     GVariant* props;
 
     /* ConnMan lists the services best first */
     g_variant_iter_init(&iter, services);
-    while (g_variant_iter_next(&iter, "(&o@a{sv})", NULL, &props)) {
-        if (cm_watch_is_ours(self, props)) {
-            GVariant* ipv4 = g_variant_lookup_value(props, "IPv4",
-                G_VARIANT_TYPE_VARDICT);
-            GVariant* ns = g_variant_lookup_value(props, "Nameservers",
-                G_VARIANT_TYPE_STRING_ARRAY);
-            char* addr = cm_watch_dict_string(ipv4, "Address");
+    while (g_variant_iter_next(&iter, "(&o@a{sv})", &path, &props)) {
+        const gboolean ours = cm_watch_is_ours(self, props);
 
-            if (addr) {
-                char* netmask = cm_watch_dict_string(ipv4, "Netmask");
-                guint32 dns_count = 0;
-                char* dns = mtk_util_dns_servers(ns, &dns_count);
-
-                cm_watch_report(self, addr,
-                    mtk_util_ipv4_prefix_len(netmask),
-                    cm_watch_dict_string(ipv4, "Gateway"), dns, dns_count);
-                g_free(netmask);
-            }
-            if (ns) {
-                g_variant_unref(ns);
-            }
-            if (ipv4) {
-                g_variant_unref(ipv4);
-            }
-            g_variant_unref(props);
-            if (addr) {
-                return;
-            }
-        } else {
-            g_variant_unref(props);
+        if (ours) {
+            cm_watch_service(self, path, props);
+        }
+        g_variant_unref(props);
+        if (ours) {
+            return;
         }
     }
 
-    /* Not connected, or no IPv4 address yet */
+    /* Not connected */
+    cm_watch_report_wifi_none(self);
     cm_watch_report_none(self);
 }
 
@@ -272,16 +377,27 @@ cm_watch_property_changed(
 {
     CmWatch* self = user_data;
     const char* name;
+    GVariant* value;
 
     if (self->owner && !g_strcmp0(sender, self->owner) &&
         g_variant_is_of_type(args, G_VARIANT_TYPE("(sv)"))) {
-        g_variant_get(args, "(&sv)", &name, NULL);
-        /* Not the signal strength, which changes all the time */
+        g_variant_get(args, "(&sv)", &name, &value);
         if (!g_strcmp0(name, "State") || !g_strcmp0(name, "IPv4") ||
             !g_strcmp0(name, "Nameservers") ||
-            !g_strcmp0(name, "Ethernet")) {
+            !g_strcmp0(name, "Ethernet") || !g_strcmp0(name, "BSSID")) {
             cm_watch_query(self);
+        } else if (!g_strcmp0(name, "Strength") && self->path &&
+            !g_strcmp0(path, self->path) &&
+            g_variant_is_of_type(value, G_VARIANT_TYPE_BYTE)) {
+            /* Changes all the time, and it's all there is to know */
+            const guint strength = g_variant_get_byte(value);
+
+            if (strength != self->strength) {
+                self->strength = strength;
+                cm_watch_notify_wifi(self);
+            }
         }
+        g_variant_unref(value);
     }
 }
 
@@ -314,6 +430,7 @@ cm_watch_vanished(
     g_free(self->owner);
     self->owner = NULL;
     cm_watch_cancel_query(self);
+    cm_watch_report_wifi_none(self);
     cm_watch_report_none(self);
 }
 
@@ -321,6 +438,7 @@ CmWatch*
 cm_watch_new(
     const char* ifname,
     CmWatchFunc func,
+    CmWifiFunc wifi_func,
     void* user_data)
 {
     GError* error = NULL;
@@ -337,6 +455,7 @@ cm_watch_new(
     self->bus = bus;
     self->ifname = g_strdup(ifname);
     self->func = func;
+    self->wifi_func = wifi_func;
     self->user_data = user_data;
 
     /*
@@ -373,6 +492,10 @@ cm_watch_free(
         g_free(self->addr);
         g_free(self->gateway);
         g_free(self->dns);
+        g_free(self->path);
+        g_free(self->ssid);
+        g_free(self->bssid);
+        g_free(self->mac);
         g_free(self);
     }
 }
