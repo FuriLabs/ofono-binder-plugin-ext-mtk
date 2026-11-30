@@ -93,6 +93,24 @@ mtk_util_at_response_text(
     return g_strdup("");
 }
 
+gboolean
+mtk_util_status_report_ref(
+    const guint8* pdu,
+    gsize len,
+    guint* msg_ref)
+{
+    /* SMSC length and address, first octet, TP-MR */
+    if (pdu && len) {
+        const gsize first = (gsize)pdu[0] + 1;
+
+        if (len > first + 1 && (pdu[first] & 0x03) == 0x02) {
+            *msg_ref = pdu[first + 1];
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,

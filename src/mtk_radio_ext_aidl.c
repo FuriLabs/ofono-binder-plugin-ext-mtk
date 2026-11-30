@@ -841,6 +841,26 @@ mtk_radio_ext_aidl_handle_ims_bearer_state_notify(
 }
 
 static gboolean
+mtk_radio_ext_aidl_handle_sms_status_report(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    /* newSmsStatusReportEx(int type, byte[] pdu) */
+    GBinderReader reader;
+    const void* pdu;
+    gsize count = 0;
+
+    gbinder_reader_copy(&reader, args);
+    pdu = gbinder_reader_read_byte_array(&reader, &count);
+    if (pdu && count) {
+        mtk_radio_ext_emit_sms_status_report(self, pdu, (guint)count);
+    } else {
+        DBG("%s: failed to parse newSmsStatusReportEx", self->slot);
+    }
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_aidl_handle_ims_indication(
     MtkRadioExt* self,
     IMS_RADIO_IND ind_id,
@@ -851,6 +871,8 @@ mtk_radio_ext_aidl_handle_ims_indication(
         return mtk_radio_ext_aidl_handle_incoming_call_indication(self, args);
     case IMS_RADIO_IND_CALL_INFO_INDICATION:
         return mtk_radio_ext_aidl_handle_call_info_indication(self, args);
+    case IMS_RADIO_IND_NEW_SMS_STATUS_REPORT_EX:
+        return mtk_radio_ext_aidl_handle_sms_status_report(self, args);
     case IMS_RADIO_IND_IMS_REG_STATUS_REPORT:
         return mtk_radio_ext_aidl_handle_ims_reg_status_report(self, args);
     case IMS_RADIO_IND_IMS_CFG_CONFIG_CHANGED:

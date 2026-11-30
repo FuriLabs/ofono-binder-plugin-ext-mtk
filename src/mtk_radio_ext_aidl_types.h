@@ -52,11 +52,13 @@
 /* c(offset, callName, CALL_NAME) */
 #define MTK_RADIO_AIDL_IMS_CALL(c) \
     c(0,  imsBearerStateConfirm,  IMS_BEARER_STATE_CONFIRM) \
+    c(3,  acknowledgeLastIncomingGsmSmsEx, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX) \
     c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
     c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
     c(40, setImscfg,              SET_IMS_CFG) \
     c(52, setWifiEnabled,         SET_WIFI_ENABLED) \
     c(53, setWifiIpAddress,       SET_WIFI_IP_ADDRESS) \
+    c(56, responseAcknowledgementMtk, RESPONSE_ACKNOWLEDGEMENT_MTK) \
     c(57, setResponseFunctionsMtk, SET_RESPONSE_FUNCTIONS_IMS)
 
 /* IMtkRadioExImsResponse transaction codes */
@@ -122,6 +124,7 @@
 #define MTK_RADIO_AIDL_VOICE_CALL(c) \
     c(0,  hangupAll,                    HANGUP_ALL) \
     c(11, setCallIndication,            SET_CALL_INDICATION) \
+    c(24, responseAcknowledgementMtk,   RESPONSE_ACKNOWLEDGEMENT_MTK) \
     c(25, setResponseFunctionsMtk,      SET_RESPONSE_FUNCTIONS_MTK) \
     c(26, setResponseFunctionsMtkIms,   SET_RESPONSE_FUNCTIONS_MTK_IMS)
 

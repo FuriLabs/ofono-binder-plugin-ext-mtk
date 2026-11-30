@@ -836,6 +836,26 @@ mtk_radio_ext_hidl_handle_ims_bearer_state_notify(
 }
 
 static gboolean
+mtk_radio_ext_hidl_handle_sms_status_report(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    /* newSmsStatusReportEx(RadioIndicationType type, vec<uint8_t> pdu) */
+    GBinderReader reader;
+    const void* pdu;
+    gsize count = 0;
+
+    gbinder_reader_copy(&reader, args);
+    pdu = gbinder_reader_read_hidl_vec1(&reader, &count, 1);
+    if (pdu && count) {
+        mtk_radio_ext_emit_sms_status_report(self, pdu, (guint)count);
+    } else {
+        DBG("%s: failed to parse newSmsStatusReportEx", self->slot);
+    }
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_hidl_handle_ims_indication(
     MtkRadioExt* self,
     IMS_RADIO_IND ind_id,
@@ -846,6 +866,8 @@ mtk_radio_ext_hidl_handle_ims_indication(
         return mtk_radio_ext_hidl_handle_incoming_call_indication(self, args);
     case IMS_RADIO_IND_CALL_INFO_INDICATION:
         return mtk_radio_ext_hidl_handle_call_info_indication(self, args);
+    case IMS_RADIO_IND_NEW_SMS_STATUS_REPORT_EX:
+        return mtk_radio_ext_hidl_handle_sms_status_report(self, args);
     case IMS_RADIO_IND_IMS_REG_STATUS_REPORT:
         return mtk_radio_ext_hidl_handle_ims_reg_status_report(self, args);
     case IMS_RADIO_IND_IMS_CFG_CONFIG_CHANGED:
@@ -1093,6 +1115,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_IMS)
+        MAP_REQ_SYNC(1_0, RESPONSE_ACKNOWLEDGEMENT_MTK)
         MTK_RADIO_EXT_IMS_CALL_1_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_1_0(MAP_REQ)
     },
@@ -1141,6 +1164,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_IMS)
+        MAP_REQ_SYNC(2_0, RESPONSE_ACKNOWLEDGEMENT_MTK)
         MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
     },
@@ -1194,8 +1218,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
         [0 ... MTK_RADIO_REQ_COUNT - 1] = -1,
         MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_IMS)
+        MAP_REQ_SYNC(3_0, RESPONSE_ACKNOWLEDGEMENT_MTK)
         MAP_REQ_SYNC(3_0, SET_RESPONSE_FUNCTIONS_FOR_ATCI)
         MAP_REQ_SYNC(3_0, SEND_ATCI_REQUEST)
+        MAP_REQ_SYNC(3_0, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX)
         MTK_RADIO_EXT_IMS_CALL_3_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_3_0(MAP_REQ)
     },

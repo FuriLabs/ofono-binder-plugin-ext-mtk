@@ -45,6 +45,12 @@ typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
     int capability,
     void* user_data);
 
+typedef void (*MtkRadioExtSmsReportFunc)(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data);
+
 typedef void (*MtkRadioExtCallInfoFunc)(
     MtkRadioExt* radio,
     guint call_id,
@@ -141,6 +147,18 @@ void
 mtk_radio_ext_remove_handler(
     MtkRadioExt* self,
     gulong id);
+
+/* Acknowledges the status report last delivered by the modem */
+void
+mtk_radio_ext_ack_sms_status_report(
+    MtkRadioExt* self,
+    gboolean ok);
+
+gulong
+mtk_radio_ext_add_sms_status_report_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsReportFunc handler,
+    void* user_data);
 
 gulong
 mtk_radio_ext_add_ims_reg_status_handler(

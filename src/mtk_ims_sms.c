@@ -21,6 +21,7 @@
 #include "mtk_ims_sms.h"
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 
 #include <binder_ext_sms_impl.h>
 
@@ -40,6 +41,7 @@ typedef struct mtk_ims_sms {
     MtkRadioExt* radio_ext;
     RadioClient* ims_aosp_client;
     GPtrArray* sms;
+    gulong report_id;
 } MtkImsSms;
 
 typedef struct mtk_ims_sms_result_request {
@@ -133,6 +135,27 @@ mtk_ims_sms_result_request_destroy(
 
 static
 void
+mtk_ims_sms_status_report(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data)
+{
+    MtkImsSms* self = THIS(user_data);
+    guint msg_ref;
+
+    if (mtk_util_status_report_ref(pdu, pdu_len, &msg_ref)) {
+        g_signal_emit(self, mtk_ims_sms_signals[SIGNAL_SMS_STATE_CHANGED], 0,
+            pdu, pdu_len, msg_ref);
+    } else {
+        /* Nobody can make sense of it, don't leave the modem waiting */
+        ofono_warn("Invalid SMS status report, %u bytes", pdu_len);
+        mtk_radio_ext_ack_sms_status_report(self->radio_ext, FALSE);
+    }
+}
+
+static
+void
 mtk_ims_sms_result_callback(
     MtkRadioExt* radio,
     int result,
@@ -211,6 +234,7 @@ mtk_ims_sms_ack_report(
     gboolean ok)
 {
     DBG("Acknowledging SMS report: msg_ref=%u, ok=%d", msg_ref, ok);
+    mtk_radio_ext_ack_sms_status_report(THIS(ext)->radio_ext, ok);
 }
 
 static
@@ -282,6 +306,8 @@ mtk_ims_sms_new(
         self->radio_ext = mtk_radio_ext_ref(radio_ext);
         self->ims_aosp_client = radio_client_ref(ims_aosp_client);
         self->sms = g_ptr_array_new_with_free_func(g_free);
+        self->report_id = mtk_radio_ext_add_sms_status_report_handler(
+            radio_ext, mtk_ims_sms_status_report, self);
 
         return BINDER_EXT_SMS(self);
     }
@@ -298,6 +324,8 @@ mtk_ims_sms_finalize(
     GObject* object)
 {
     MtkImsSms* self = THIS(object);
+
+    mtk_radio_ext_remove_handler(self->radio_ext, self->report_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
@@ -323,7 +351,8 @@ mtk_ims_sms_class_init(
     G_OBJECT_CLASS(klass)->finalize = mtk_ims_sms_finalize;
     mtk_ims_sms_signals[SIGNAL_SMS_STATE_CHANGED] =
         g_signal_new(SIGNAL_SMS_STATE_CHANGED_NAME, type,
-            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            3, G_TYPE_POINTER, G_TYPE_UINT, G_TYPE_UINT);
     mtk_ims_sms_signals[SIGNAL_SMS_RECEIVED] =
         g_signal_new(SIGNAL_SMS_RECEIVED_NAME, type,
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
