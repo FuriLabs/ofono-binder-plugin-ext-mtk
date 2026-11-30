@@ -893,7 +893,7 @@ mtk_radio_ext_hidl_atci_response(
     GBinderReader reader;
     const AtciResponseInfo* info;
     const void *vec_data;
-    gsize count, elem_size;
+    gsize count = 0, elem_size = 0;
     MtkRadioExt* self = user_data;
 
     gbinder_remote_request_init_reader(req, &reader);
@@ -904,15 +904,15 @@ mtk_radio_ext_hidl_atci_response(
         return NULL;
     }
 
+    /* An empty vector is a valid response, and the caller still waits */
     vec_data = gbinder_reader_read_hidl_vec(&reader, &count, &elem_size);
-    if (!vec_data) {
-        DBG("Failed to read ATCI response data");
-        *status = GBINDER_STATUS_FAILED;
-        return NULL;
+    if (count && elem_size != 1) {
+        vec_data = NULL;
     }
 
     /* Hand off response processing to the D-Bus extension */
-    if (!dbus_ext_handle_atci_response(self, info->serial, vec_data, count)) {
+    if (!dbus_ext_handle_atci_response(self->dbus, info->serial,
+        info->error == RADIO_ERROR_NONE, vec_data, count)) {
         DBG("Failed to handle ATCI response through D-Bus extension");
         *status = GBINDER_STATUS_FAILED;
     } else {
@@ -936,7 +936,7 @@ mtk_radio_ext_hidl_atci_indication(
     return NULL;
 }
 
-static void
+static gboolean
 mtk_radio_ext_hidl_dispatch_at_command(
     MtkRadioExt* self,
     guint32 serial,
@@ -959,6 +959,7 @@ mtk_radio_ext_hidl_dispatch_at_command(
     }
 
     gbinder_local_request_unref(req);
+    return status == GBINDER_STATUS_OK;
 }
 
 static void
@@ -1000,13 +1001,11 @@ mtk_radio_ext_hidl_init_atci(
     gbinder_local_request_unref(req);
 
     /* Initialize D-Bus extension */
-    if (!dbus_ext_init(self, self->slot)) {
+    self->dbus = dbus_ext_new(self, self->slot,
+        mtk_radio_ext_hidl_dispatch_at_command);
+    if (!self->dbus) {
         DBG("Failed to initialize D-Bus extension for slot %s", self->slot);
     }
-
-    /* Register AT command dispatch function */
-    dbus_ext_register_dispatch_func(self,
-        mtk_radio_ext_hidl_dispatch_at_command);
 }
 
 static gboolean
