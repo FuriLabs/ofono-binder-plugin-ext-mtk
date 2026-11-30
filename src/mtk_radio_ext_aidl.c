@@ -151,6 +151,23 @@ mtk_radio_ext_aidl_set_wifi_ip_address_args(
     }
 }
 
+/* controlImsConferenceCallMember's arguments, clientId follows */
+static void
+mtk_radio_ext_aidl_conf_member_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const gint32 control = va_arg(va, gint32);
+    const guint conf_id = va_arg(va, guint);
+    const char* address = va_arg(va, const char*);
+    const guint call_id = va_arg(va, guint);
+
+    gbinder_writer_append_int32(args, control);
+    gbinder_writer_append_int32(args, (gint32)conf_id);
+    gbinder_writer_append_string16(args, address);
+    gbinder_writer_append_int32(args, (gint32)call_id);
+}
+
 /* A String[], the way android.os.Parcel writes it */
 static void
 mtk_radio_ext_aidl_strings_args(
@@ -1452,6 +1469,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .set_wifi_enabled_args = mtk_radio_ext_aidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_aidl_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_aidl_strings_args,
+    .conf_member_args = mtk_radio_ext_aidl_conf_member_args,
     .read_strings = mtk_radio_ext_aidl_read_strings,
     .read_ints = mtk_radio_ext_aidl_read_ints,
     .initialize = mtk_radio_ext_aidl_initialize

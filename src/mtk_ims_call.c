@@ -53,9 +53,12 @@ typedef struct mtk_ims_call {
     guint conf_id; /* the conference host, hidden as MPTY */
     guint32 joining; /* ids +ECONF added, the RIL drops them next */
     guint32 joined; /* ids kept as the conference's parties */
+    guint32 dialing; /* ids of dials not listed yet, +ECPI 130 */
     guint32 leaving; /* ids the RIL dropped mid-merge, +ECONF may follow */
     guint leave_timer;
     gint64 merge_until; /* a merge was asked for, it settles by then */
+    struct mtk_ims_call_result_request* held_dial; /* waits for the hold */
+    guint held_dial_timer;
 } MtkImsCall;
 
 /* Call ids are small, a mask is enough */
@@ -69,6 +72,9 @@ typedef struct mtk_ims_call {
 
 /* How long a call dropped mid-merge waits for its +ECONF */
 #define JOIN_WAIT_MS 1000
+
+/* How long a dial waits for the active call to be listed as held */
+#define HOLD_WAIT_MS 5000
 
 static
 void
@@ -89,10 +95,14 @@ typedef struct mtk_ims_call_result_request {
     int ref_count;
     guint id;
     RadioRequest* req; /* not a reference, it owns this structure */
+    guint radio_ext_id; /* or an MtkRadioExt request, which owns it */
+    guint party_id; /* the conference party a removal is for */
     BinderExtCall* ext;
     BinderExtCallResultFunc complete;
     GDestroyNotify destroy;
     void* user_data;
+    char* number; /* a dial that holds the active call first */
+    BINDER_EXT_CALL_CLIR clir;
 } MtkImsCallResultRequest;
 
 enum mtk_ims_call_signal {
@@ -147,6 +157,7 @@ mtk_ims_call_result_request_free(
         req->destroy(req->user_data);
     }
     g_hash_table_remove(THIS(ext)->requests, ID_KEY(req->id));
+    g_free(req->number);
     binder_ext_call_unref(ext);
     gutil_slice_free(req);
 }
@@ -170,6 +181,23 @@ mtk_ims_call_result_request_destroy(
     gpointer req)
 {
     mtk_ims_call_result_request_unref(req);
+}
+
+static
+void
+mtk_ims_call_radio_ext_complete(
+    MtkRadioExt* radio,
+    int result,
+    void* user_data)
+{
+    MtkImsCallResultRequest* result_req = user_data;
+
+    if (result_req->complete) {
+        /* Unanswered (MTK_RADIO_EXT_RESULT_NO_ANSWER) is an error too */
+        result_req->complete(result_req->ext, result ?
+            BINDER_EXT_CALL_RESULT_ERROR : BINDER_EXT_CALL_RESULT_OK,
+            result_req->user_data);
+    }
 }
 
 static
@@ -496,6 +524,15 @@ mtk_ims_call_handle_call_info(
     BinderExtCallInfo* call;
     BINDER_EXT_CALL_STATE state = mtk_ims_call_msg_type_to_state(msg_type);
 
+    if (msg_type == CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN) {
+        /*
+         * A dial got its id. It isn't listed yet: the modem may still
+         * move it to CS, where IRadio lists it and this list must not
+         * shadow it. Only an end before it's listed is ours to report.
+         */
+        self->dialing |= bit;
+        return;
+    }
     if (state == BINDER_EXT_CALL_STATE_INVALID) {
         /* Do not report unhandled call states to ofono */
         return;
@@ -511,9 +548,26 @@ mtk_ims_call_handle_call_info(
     }
     if (!call) {
         if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
+            if (self->dialing & bit) {
+                /*
+                 * A dial that ended unanswered: oFono's core holds it as
+                 * dialing, show it to the plugin only to end it.
+                 */
+                self->dialing &= ~bit;
+                call = mtk_ims_call_info_new(call_id, call_mode, FALSE,
+                    number);
+                call->state = BINDER_EXT_CALL_STATE_DIALING;
+                g_ptr_array_add(self->calls, call);
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+                mtk_ims_call_drop(self, call);
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+            }
             /* Nothing to report for a call nobody has heard of */
             return;
         }
+        self->dialing &= ~bit;
         /* Only an incoming call starts with the setup message */
         call = mtk_ims_call_info_new(call_id, call_mode,
             msg_type == CALL_INFO_MSG_TYPE_SETUP, number);
@@ -656,19 +710,15 @@ mtk_ims_call_simple(
     return mtk_ims_call_submit(req, result_req);
 }
 
+/* The dial request, result_req's reference goes to it */
 static
-guint
-mtk_ims_call_dial(
-    BinderExtCall* ext,
+RadioRequest*
+mtk_ims_call_dial_request_new(
+    MtkImsCall* self,
     const char* number,
-    BINDER_EXT_TOA toa,
     BINDER_EXT_CALL_CLIR clir,
-    BINDER_EXT_CALL_DIAL_FLAGS flags,
-    BinderExtCallResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data)
+    MtkImsCallResultRequest* result_req)
 {
-    MtkImsCall* self = THIS(ext);
     const RADIO_AIDL_INTERFACE iface_aidl =
         radio_client_aidl_interface(self->ims_aosp_client);
     const guint32 code = (iface_aidl == RADIO_VOICE_INTERFACE) ?
@@ -681,26 +731,11 @@ mtk_ims_call_dial(
     gsize initial_size;
     GBinderWriter writer;
     RadioRequest* req;
-    MtkImsCallResultRequest* result_req = NULL;
-
-    if (!self->ims_aosp_client) {
-        /* Zero tells the caller it failed, and the caller cleans up */
-        DBG("No AOSP IRadio imsSlot client available, can't place dial request");
-        return 0;
-    }
-
-    /*
-     * No emergencyDial here: zero hands it back to the plugin, which
-     * dials it without the extension.
-     */
-    if (self->aidl && mtk_util_is_emergency_number(number)) {
-        DBG("%s is an emergency number, not dialing it over IMS", number);
-        return 0;
-    }
 
     /* dial(int32 serial, Dial dialInfo) */
-    req = mtk_ims_call_request_new(ext, code, &writer, &result_req,
-        complete, destroy, user_data);
+    req = radio_request_new(self->ims_aosp_client, code, &writer,
+        mtk_ims_call_radio_request_complete,
+        mtk_ims_call_result_request_destroy, result_req);
 
     if (iface_aidl == RADIO_AIDL_INTERFACE_NONE) {
         /* HIDL: write RadioDial struct with hidl strings */
@@ -730,7 +765,197 @@ mtk_ims_call_dial(
         gbinder_writer_overwrite_int32(&writer, initial_size,
             (gint32)(gbinder_writer_bytes_written(&writer) - initial_size));
     }
+    return req;
+}
 
+static
+gboolean
+mtk_ims_call_have_state(
+    MtkImsCall* self,
+    BINDER_EXT_CALL_STATE state)
+{
+    for (guint i = 0; i < self->calls->len; i++) {
+        const BinderExtCallInfo* call = g_ptr_array_index(self->calls, i);
+
+        if (call->state == state) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static
+gboolean
+mtk_ims_call_have_active(
+    MtkImsCall* self)
+{
+    return mtk_ims_call_have_state(self, BINDER_EXT_CALL_STATE_ACTIVE);
+}
+
+/* Ends the dial that waited for the hold, without dialing */
+static
+void
+mtk_ims_call_held_dial_fail(
+    MtkImsCall* self)
+{
+    MtkImsCallResultRequest* result_req = self->held_dial;
+
+    self->held_dial = NULL;
+    if (self->held_dial_timer) {
+        g_source_remove(self->held_dial_timer);
+        self->held_dial_timer = 0;
+    }
+    if (result_req->complete) {
+        result_req->complete(result_req->ext, BINDER_EXT_CALL_RESULT_ERROR,
+            result_req->user_data);
+    }
+    mtk_ims_call_result_request_unref(result_req);
+}
+
+/* Dials once the hold is answered and no call is listed active */
+static
+void
+mtk_ims_call_held_dial_check(
+    MtkImsCall* self)
+{
+    MtkImsCallResultRequest* result_req = self->held_dial;
+
+    if (result_req && !mtk_ims_call_have_active(self)) {
+        RadioRequest* req;
+
+        self->held_dial = NULL;
+        if (self->held_dial_timer) {
+            g_source_remove(self->held_dial_timer);
+            self->held_dial_timer = 0;
+        }
+        DBG("The active call is held, dialing");
+        req = mtk_ims_call_dial_request_new(self, result_req->number,
+            result_req->clir, result_req);
+        result_req->req = req;
+        if (radio_request_submit(req)) {
+            /* The client holds the request until it has completed */
+            radio_request_unref(req);
+        } else {
+            BinderExtCallResultFunc complete = result_req->complete;
+
+            result_req->req = NULL;
+            result_req->complete = NULL;
+            if (complete) {
+                complete(result_req->ext, BINDER_EXT_CALL_RESULT_ERROR,
+                    result_req->user_data);
+            }
+            /* This drops the reference to result_req */
+            radio_request_unref(req);
+        }
+    }
+}
+
+static
+gboolean
+mtk_ims_call_held_dial_timeout(
+    gpointer user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+
+    ofono_warn("The active call wasn't held, not dialing");
+    self->held_dial_timer = 0;
+    mtk_ims_call_held_dial_fail(self);
+    return G_SOURCE_REMOVE;
+}
+
+static
+void
+mtk_ims_call_held_dial_changed(
+    MtkImsCall* self,
+    void* user_data)
+{
+    mtk_ims_call_held_dial_check(self);
+}
+
+static
+void
+mtk_ims_call_hold_complete(
+    RadioRequest* req,
+    RADIO_TX_STATUS status,
+    RADIO_RESP resp,
+    RADIO_ERROR error,
+    const GBinderReader* args,
+    gpointer user_data)
+{
+    MtkImsCallResultRequest* result_req = user_data;
+    MtkImsCall* self = THIS(result_req->ext);
+
+    /* This request goes away, cancel finds the dial as held_dial */
+    result_req->req = NULL;
+    if (status != RADIO_TX_STATUS_OK || error) {
+        ofono_warn("Couldn't hold the active call, not dialing");
+        if (result_req->complete) {
+            result_req->complete(result_req->ext,
+                BINDER_EXT_CALL_RESULT_ERROR, result_req->user_data);
+        }
+    } else {
+        /* Android dials once the call is listed held (+ECPI 131) */
+        result_req->ref_count++;
+        self->held_dial = result_req;
+        self->held_dial_timer = g_timeout_add(HOLD_WAIT_MS,
+            mtk_ims_call_held_dial_timeout, self);
+        mtk_ims_call_held_dial_check(self);
+    }
+}
+
+static
+guint
+mtk_ims_call_dial(
+    BinderExtCall* ext,
+    const char* number,
+    BINDER_EXT_TOA toa,
+    BINDER_EXT_CALL_CLIR clir,
+    BINDER_EXT_CALL_DIAL_FLAGS flags,
+    BinderExtCallResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(ext);
+    MtkImsCallResultRequest* result_req;
+    RadioRequest* req;
+
+    if (!self->ims_aosp_client) {
+        /* Zero tells the caller it failed, and the caller cleans up */
+        DBG("No AOSP IRadio imsSlot client available, can't place dial request");
+        return 0;
+    }
+
+    /*
+     * No emergencyDial here: zero hands it back to the plugin, which
+     * dials it without the extension.
+     */
+    if (self->aidl && mtk_util_is_emergency_number(number)) {
+        DBG("%s is an emergency number, not dialing it over IMS", number);
+        return 0;
+    }
+
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+        user_data);
+    if (mtk_ims_call_have_active(self) &&
+        !mtk_ims_call_have_state(self, BINDER_EXT_CALL_STATE_INCOMING)) {
+        /*
+         * The modem doesn't hold the active call for a dial, oFono's
+         * core expects it to. Hold it first, as Android does. Not with
+         * a call ringing: the switch would answer it.
+         */
+        const guint32 code = self->aidl ?
+            RADIO_VOICE_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE :
+            RADIO_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE;
+
+        DBG("Holding the active call before dialing");
+        result_req->number = g_strdup(number);
+        result_req->clir = clir;
+        req = radio_request_new(self->ims_aosp_client, code, NULL,
+            mtk_ims_call_hold_complete, mtk_ims_call_result_request_destroy,
+            result_req);
+    } else {
+        req = mtk_ims_call_dial_request_new(self, number, clir, result_req);
+    }
     return mtk_ims_call_submit(req, result_req);
 }
 
@@ -776,6 +1001,128 @@ mtk_ims_call_swap(
     return 0;
 }
 
+/*
+ * Hangs call_id up with result_req, which gets a reference for it.
+ * FALSE if that can't be done here, and the caller hangs it up by id.
+ */
+static
+gboolean
+mtk_ims_call_hangup_submit(
+    MtkImsCall* self,
+    MtkImsCallResultRequest* result_req,
+    guint call_id)
+{
+    if (self->aidl) {
+        const guint32 code = RADIO_VOICE_REQ_HANGUP;
+        GBinderWriter writer;
+        RadioRequest* req;
+
+        /* void hangup(in int serial, in int gsmIndex); */
+        req = radio_request_new(self->ims_aosp_client, code, &writer,
+            mtk_ims_call_radio_request_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+        gbinder_writer_append_int32(&writer, (gint32)call_id);
+        result_req->ref_count++;
+        result_req->req = req;
+        if (radio_request_submit(req)) {
+            /* The client holds the request until it has completed */
+            radio_request_unref(req);
+            return TRUE;
+        }
+        /* This drops the reference it had */
+        result_req->req = NULL;
+        radio_request_unref(req);
+        return FALSE;
+    }
+
+    /*
+     * No per-call IMS hangup, and hanging up all is only right for a
+     * single call or the conference, or a dial not listed yet when
+     * there's nothing else. Zero makes the caller hang up this call by
+     * id; not after hanging up all, as that second hangup finds the
+     * call gone and fails the whole request.
+     */
+    if ((self->calls->len == 1 && mtk_ims_call_find(self, call_id)) ||
+        (self->conf_id && self->calls->len ==
+        1 + (guint)__builtin_popcount(self->joined)) ||
+        (!self->calls->len && (self->dialing & CALL_BIT(call_id)))) {
+        result_req->ref_count++;
+        result_req->radio_ext_id = mtk_radio_ext_hangup_all(self->radio_ext,
+            mtk_ims_call_radio_ext_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+        if (result_req->radio_ext_id) {
+            return TRUE;
+        }
+        /* Not sent, and nothing was destroyed */
+        result_req->ref_count--;
+    }
+    return FALSE;
+}
+
+/* A party the server kept still has to go: end the conference, as before */
+static
+void
+mtk_ims_call_remove_party_complete(
+    MtkRadioExt* radio,
+    int result,
+    void* user_data)
+{
+    MtkImsCallResultRequest* result_req = user_data;
+    MtkImsCall* self = THIS(result_req->ext);
+
+    result_req->radio_ext_id = 0;
+    if (result && self->conf_id &&
+        (self->joined & CALL_BIT(result_req->party_id))) {
+        DBG("conference %u kept party %u, ending it", self->conf_id,
+            result_req->party_id);
+        if (mtk_ims_call_hangup_submit(self, result_req, self->conf_id)) {
+            /* That hangup's answer is this request's */
+            return;
+        }
+    }
+    mtk_ims_call_radio_ext_complete(radio, result, user_data);
+}
+
+/*
+ * Takes one party out of a conference that keeps others, as ImsService
+ * does, by the number the party has. Zero if the request can't be sent.
+ */
+static
+guint
+mtk_ims_call_remove_party(
+    BinderExtCall* ext,
+    guint call_id,
+    BinderExtCallResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(ext);
+    const BinderExtCallInfo* call = mtk_ims_call_find(self, call_id);
+    MtkImsCallResultRequest* result_req;
+
+    if (!call || !mtk_util_conf_number_known(call->number) ||
+        __builtin_popcount(self->joined) < 2) {
+        /* Nobody to name, or the last party: the conference ends */
+        return 0;
+    }
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+        user_data);
+    result_req->party_id = call_id;
+    result_req->radio_ext_id =
+        mtk_radio_ext_remove_conference_member(self->radio_ext,
+            self->conf_id, call->number, call_id,
+            mtk_ims_call_remove_party_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+    if (result_req->radio_ext_id) {
+        return result_req->id;
+    }
+    /* The caller cleans up after a failure, don't do it twice */
+    result_req->complete = NULL;
+    result_req->destroy = NULL;
+    mtk_ims_call_result_request_unref(result_req);
+    return 0;
+}
+
 static
 guint
 mtk_ims_call_hangup(
@@ -788,34 +1135,30 @@ mtk_ims_call_hangup(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
+    MtkImsCallResultRequest* result_req;
+    guint id;
 
     if (self->conf_id && (self->joined & CALL_BIT(call_id))) {
+        id = mtk_ims_call_remove_party(ext, call_id, complete, destroy,
+            user_data);
+        if (id) {
+            return id;
+        }
         /* A party has no call of its own, end the conference */
         call_id = self->conf_id;
     }
 
-    if (self->aidl) {
-        MtkImsCallResultRequest* result_req;
-        GBinderWriter writer;
-        RadioRequest* req;
-
-        /* void hangup(in int serial, in int gsmIndex); */
-        req = mtk_ims_call_request_new(ext, RADIO_VOICE_REQ_HANGUP, &writer,
-            &result_req, complete, destroy, user_data);
-        gbinder_writer_append_int32(&writer, (gint32)call_id);
-        return mtk_ims_call_submit(req, result_req);
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+        user_data);
+    id = result_req->id;
+    if (!mtk_ims_call_hangup_submit(self, result_req, call_id)) {
+        /* The caller cleans up after a failure, don't do it twice */
+        result_req->complete = NULL;
+        result_req->destroy = NULL;
+        id = 0;
     }
-
-    /*
-     * No per-call IMS hangup, and hanging up all is only right for a
-     * single call or the conference. Zero makes the caller hang up this
-     * call by id.
-     */
-    if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
-        1 + (guint)__builtin_popcount(self->joined))) {
-        mtk_radio_ext_hangup_all(self->radio_ext, NULL, NULL, NULL);
-    }
-    return 0;
+    mtk_ims_call_result_request_unref(result_req);
+    return id;
 }
 
 static
@@ -873,7 +1216,13 @@ mtk_ims_call_cancel(
     if (req) {
         /* This may free req */
         req->complete = NULL;
-        radio_request_cancel(req->req);
+        if (req == self->held_dial) {
+            mtk_ims_call_held_dial_fail(self);
+        } else if (req->req) {
+            radio_request_cancel(req->req);
+        } else {
+            mtk_radio_ext_cancel(self->radio_ext, req->radio_ext_id);
+        }
     }
 }
 
@@ -968,6 +1317,9 @@ mtk_ims_call_new(
                 mtk_ims_call_handle_econf, self);
         self->conf_info_id = mtk_radio_ext_add_conf_info_handler(radio_ext,
                 mtk_ims_call_handle_conf_info, self);
+        /* A dial that held the active call waits for it to be listed */
+        g_signal_connect(self, SIGNAL_CALL_STATE_CHANGED_NAME,
+            G_CALLBACK(mtk_ims_call_held_dial_changed), NULL);
 
         return BINDER_EXT_CALL(self);
     }

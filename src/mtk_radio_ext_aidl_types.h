@@ -93,6 +93,8 @@
     c(3,  acknowledgeLastIncomingGsmSmsEx, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX) \
     c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
     c(11, setImsRegistrationReport, SET_IMS_REGISTRATION_REPORT) \
+    c(24, controlImsConferenceCallMember, \
+        CONTROL_IMS_CONFERENCE_CALL_MEMBER) \
     c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
     c(40, setImscfg,              SET_IMS_CFG) \
     c(42, setWfcProfile,          SET_WFC_PROFILE) \
@@ -110,6 +112,8 @@
 #define MTK_RADIO_AIDL_IMS_RESP(c) \
     c(0,  imsBearerStateConfirmResponse, IMS_BEARER_STATE_CONFIRM) \
     c(4,  sendImsSmsExResponse,          SEND_IMS_SMS_EX) \
+    c(29, controlImsConferenceCallMemberResponse, \
+        CONTROL_IMS_CONFERENCE_CALL_MEMBER) \
     c(34, setImscfgResponse,             SET_IMS_CFG) \
     c(36, setImsCfgFeatureValueResponse, SET_IMS_CFG_FEATURE_VALUE)
 
