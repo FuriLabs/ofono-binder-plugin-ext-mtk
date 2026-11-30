@@ -595,6 +595,43 @@ test_bearer(void)
     teardown(ext);
 }
 
+/* The configured Wi-Fi calling preference, none included */
+static
+void
+test_wfc_preference_reported(void)
+{
+#if BINDER_EXT_IMS_INTERFACE_VERSION >= 3
+    static const struct {
+        guint config;
+        BINDER_EXT_IMS_WFC_PREFERENCE expected;
+    } tests[] = {
+        { WFC_PREFERENCE_NONE, BINDER_EXT_IMS_WFC_PREFERENCE_UNKNOWN },
+        { WFC_PREFERENCE_WIFI_PREFERRED,
+          BINDER_EXT_IMS_WFC_PREFERENCE_WLAN_PREFERRED },
+        { WFC_PREFERENCE_CELLULAR_PREFERRED,
+          BINDER_EXT_IMS_WFC_PREFERENCE_CELLULAR_PREFERRED },
+        { WFC_PREFERENCE_WIFI_ONLY, BINDER_EXT_IMS_WFC_PREFERENCE_WLAN_ONLY },
+        { 42, BINDER_EXT_IMS_WFC_PREFERENCE_UNKNOWN }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(tests); i++) {
+        BinderExtIms* ext = setup_with("imsSlot1", "", tests[i].config);
+        BinderExtImsInterface* iface = G_TYPE_INSTANCE_GET_INTERFACE(ext,
+            BINDER_EXT_TYPE_IMS, BinderExtImsInterface);
+
+        g_assert(binder_ext_ims_get_interface_flags(ext) &
+            BINDER_EXT_IMS_INTERFACE_FLAG_WFC_PREFERENCE_SUPPORT);
+        /* Through the vtable: the library under test may be the old one */
+        g_assert_cmpint(iface->get_wfc_preference(ext), == ,
+            tests[i].expected);
+        teardown(ext);
+    }
+#else
+    g_test_skip("built for IMS extension interface version < 3");
+#endif
+}
+
 /* An IMS registration made before we started is found out about */
 static
 void
@@ -873,6 +910,8 @@ main(
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
     g_test_add_func("/ims/bearer", test_bearer);
+    g_test_add_func("/ims/wfc_preference_reported",
+        test_wfc_preference_reported);
     g_test_add_func("/ims/registered_before_start",
         test_registered_before_start);
     g_test_add_func("/ims/wfc_preference", test_wfc_preference);
