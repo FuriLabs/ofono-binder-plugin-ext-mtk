@@ -24,6 +24,7 @@
 #include "mtk_radio_ext_code_map.h"
 #include "mtk_radio_ext_priv.h"
 #include "binder_util.h"
+#include "mtk_util.h"
 #include "dbus_ext.h"
 
 #include <ofono/log.h>
@@ -1248,6 +1249,11 @@ mtk_radio_ext_set_wifi_ip_address(
 {
     char ipv4_prefix_len_str[16];
     char dns_count_str[16];
+    /*
+     * Each DNS server quoted, as MediaTek's client does: the RIL strips
+     * the first and last character of every entry.
+     */
+    char* dns = mtk_util_quote_dns_servers(dns_servers);
 
     snprintf(ipv4_prefix_len_str, sizeof(ipv4_prefix_len_str), "%u", ipv4_prefix_len);
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
@@ -1257,8 +1263,8 @@ mtk_radio_ext_set_wifi_ip_address(
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
         iface, ipv4_addr ? ipv4_addr : "", ipv4_prefix_len_str,
-        ipv4_gateway ? ipv4_gateway : "", dns_count_str,
-        dns_servers ? dns_servers : "");
+        ipv4_gateway ? ipv4_gateway : "", dns_count_str, dns);
+    g_free(dns);
 }
 
 static

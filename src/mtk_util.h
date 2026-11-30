@@ -73,13 +73,29 @@ mtk_util_is_emergency_number(
     G_GNUC_INTERNAL;
 
 /*
- * Comma separated IPv4 addresses from an "au" variant (NetworkManager's
- * Nameservers), and how many. Free with g_free.
+ * IPv4 addresses joined by "," (no space), from an "au" (NetworkManager)
+ * or "as" (ConnMan, IPv6 skipped) variant. Free with g_free.
  */
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,
     guint32* count)
+    G_GNUC_INTERNAL;
+
+/*
+ * Comma separated list for setWifiIpAddress, each address in double
+ * quotes (the RIL strips the first and last character), "\"\"" for
+ * none. Free with g_free.
+ */
+char*
+mtk_util_quote_dns_servers(
+    const char* servers)
+    G_GNUC_INTERNAL;
+
+/* The prefix length of a dotted IPv4 netmask, 0 if it is not one */
+guint32
+mtk_util_ipv4_prefix_len(
+    const char* netmask)
     G_GNUC_INTERNAL;
 
 #endif /* MTK_UTIL_H */
