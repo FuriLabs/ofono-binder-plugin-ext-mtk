@@ -35,11 +35,33 @@ void
     const char* dns_servers,
     void* user_data);
 
-/* NULL without a system bus. ConnMan need not be running yet. */
+/*
+ * The access point the interface is connected to, NULL if none. The
+ * modem needs it before the address. Also sent on strength changes.
+ */
+typedef struct cm_wifi {
+    const char* ssid;       /* "" for a hidden network */
+    const char* bssid;      /* the access point's MAC address */
+    guint mtu;
+    const char* mac;        /* our own */
+    guint strength;         /* ConnMan's 0 to 100: the RSSI plus 120 */
+} CmWifi;
+
+typedef
+void
+(*CmWifiFunc)(
+    const CmWifi* wifi,
+    void* user_data);
+
+/*
+ * NULL without a system bus. ConnMan need not be running yet. wifi_func
+ * may be NULL; when it isn't, it's told of a change before func is.
+ */
 CmWatch*
 cm_watch_new(
     const char* ifname,
     CmWatchFunc func,
+    CmWifiFunc wifi_func,
     void* user_data)
     G_GNUC_INTERNAL;
 
