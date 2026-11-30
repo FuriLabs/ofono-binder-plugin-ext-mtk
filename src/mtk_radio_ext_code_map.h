@@ -28,6 +28,12 @@ typedef enum mtk_radio_req {
     /* WiFi-related request codes */
     MTK_RADIO_REQ_SET_WIFI_ENABLED,
     MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
+    /* Wi-Fi calling (MWI) request codes */
+    MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI,
+    MTK_RADIO_REQ_SET_WFC_PROFILE,
+    MTK_RADIO_REQ_SET_WIFI_ASSOCIATED,
+    MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL,
+    MTK_RADIO_REQ_SET_LOCATION_INFO,
     /* IMS PDN request codes */
     MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM,
     /* AT command request codes */
@@ -157,6 +163,32 @@ typedef enum ims_radio_ind {
 
     IMS_RADIO_IND_COUNT
 } IMS_RADIO_IND;
+
+/*
+ * IMwiRadioIndication, MediaTek's Wi-Fi calling client (MwiService).
+ * c(name, NAME, strings): strings is 1 for a vec<string> (String[] over
+ * AIDL), 0 for a vec<int32> (int[]).
+ */
+#define MTK_RADIO_MWI_INDICATION(c) \
+    c(onWifiMonitoringThreshouldChanged, \
+        ON_WIFI_MONITORING_THRESHOULD_CHANGED, 0) \
+    c(onWifiPdnActivate, ON_WIFI_PDN_ACTIVATE, 0) \
+    c(onWfcPdnError, ON_WFC_PDN_ERROR, 0) \
+    c(onPdnHandover, ON_PDN_HANDOVER, 0) \
+    c(onWifiRoveout, ON_WIFI_ROVEOUT, 1) \
+    c(onLocationRequest, ON_LOCATION_REQUEST, 1) \
+    c(onWfcPdnStateChanged, ON_WFC_PDN_STATE_CHANGED, 0) \
+    c(onNattKeepAliveChanged, ON_NATT_KEEP_ALIVE_CHANGED, 1) \
+    c(onWifiPingRequest, ON_WIFI_PING_REQUEST, 0) \
+    c(onWifiPdnOOS, ON_WIFI_PDN_OOS, 1) \
+    c(onWifiLock, ON_WIFI_LOCK, 1)
+
+typedef enum mtk_radio_mwi_ind {
+#define MTK_RADIO_MWI_IND_(name, NAME, strings) MTK_RADIO_MWI_IND_##NAME,
+    MTK_RADIO_MWI_INDICATION(MTK_RADIO_MWI_IND_)
+#undef MTK_RADIO_MWI_IND_
+    MTK_RADIO_MWI_IND_COUNT
+} MTK_RADIO_MWI_IND;
 
 /*
  * Which AIDL sub-interface a request goes to.

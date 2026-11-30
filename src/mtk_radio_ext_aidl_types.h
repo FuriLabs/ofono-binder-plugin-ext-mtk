@@ -39,6 +39,29 @@
 #define MTK_RADIO_AIDL_VOICE_INDICATION \
     "vendor.mediatek.hardware.mtkradioex.voice.IMtkRadioExVoiceIndication"
 
+/* IMwiRadioResponse and IMwiRadioIndication, for Wi-Fi calling */
+#define MTK_RADIO_AIDL_MWI_RESPONSE \
+    "vendor.mediatek.hardware.mtkradioex.mwi.IMwiRadioResponse"
+#define MTK_RADIO_AIDL_MWI_INDICATION \
+    "vendor.mediatek.hardware.mtkradioex.mwi.IMwiRadioIndication"
+
+/*
+ * IMwiRadioIndication offsets, ordered unlike HIDL's.
+ * c(offset, NAME)
+ */
+#define MTK_RADIO_AIDL_MWI_IND_CODES(c) \
+    c(0, ON_LOCATION_REQUEST) \
+    c(1, ON_NATT_KEEP_ALIVE_CHANGED) \
+    c(2, ON_PDN_HANDOVER) \
+    c(3, ON_WFC_PDN_ERROR) \
+    c(4, ON_WFC_PDN_STATE_CHANGED) \
+    c(5, ON_WIFI_LOCK) \
+    c(6, ON_WIFI_MONITORING_THRESHOULD_CHANGED) \
+    c(7, ON_WIFI_PDN_ACTIVATE) \
+    c(8, ON_WIFI_PDN_OOS) \
+    c(9, ON_WIFI_PING_REQUEST) \
+    c(10, ON_WIFI_ROVEOUT)
+
 /* IMtkRadioExModem takes AT commands, IAtciResponse brings the answers */
 #define MTK_RADIO_AIDL_MODEM \
     "vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem"
@@ -71,10 +94,15 @@
     c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
     c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
     c(40, setImscfg,              SET_IMS_CFG) \
+    c(42, setWfcProfile,          SET_WFC_PROFILE) \
+    c(48, setLocationInfo,        SET_LOCATION_INFO) \
+    c(51, setWifiAssociated,      SET_WIFI_ASSOCIATED) \
     c(52, setWifiEnabled,         SET_WIFI_ENABLED) \
     c(53, setWifiIpAddress,       SET_WIFI_IP_ADDRESS) \
+    c(55, setWifiSignalLevel,     SET_WIFI_SIGNAL_LEVEL) \
     c(56, responseAcknowledgementMtk, RESPONSE_ACKNOWLEDGEMENT_MTK) \
-    c(57, setResponseFunctionsMtk, SET_RESPONSE_FUNCTIONS_IMS)
+    c(57, setResponseFunctionsMtk, SET_RESPONSE_FUNCTIONS_IMS) \
+    c(58, setResponseFunctionsMwi, SET_RESPONSE_FUNCTIONS_MWI)
 
 /* IMtkRadioExImsResponse transaction codes */
 /* c(offset, callName, CALL_NAME) */

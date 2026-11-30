@@ -263,8 +263,8 @@ mtk_ims_set_registration(
             FEATURE_TYPE_VOICE_OVER_WIFI, NETWORK_TYPE_IWLAN, enabled, ISLAST_TRUE,
             NULL, NULL, NULL);
 
-        mtk_radio_ext_set_wifi_enabled(self->radio_ext,
-            self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */);
+        mtk_radio_ext_set_wifi_enabled(self->radio_ext, self->ifname,
+            enabled);
 
         DBG("wifi interface is %s", self->ifname);
     }
