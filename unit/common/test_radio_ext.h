@@ -62,6 +62,10 @@ typedef struct test_request_state {
     guint code;
     int live;
     int cancelled;
+    gboolean aidl;      /* the client is an AIDL IRadioVoice */
+    int ints;           /* what the request wrote after its serial */
+    gint32 last_int;
+    char last_string[32];
 } TestRequestState;
 
 extern TestRequestState test_request;
