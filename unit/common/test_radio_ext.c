@@ -409,10 +409,12 @@ void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     const char* ifname,
-    gboolean wifi_on)
+    gboolean wifi_on,
+    gboolean wfc_in_apm)
 {
     test_radio.wifi_enabled++;
     test_radio.last_wifi_on = wifi_on;
+    test_radio.last_wfc_in_apm = wfc_in_apm;
     g_strlcpy(test_radio.last_wifi_ifname, ifname,
         sizeof(test_radio.last_wifi_ifname));
 }

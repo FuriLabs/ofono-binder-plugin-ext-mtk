@@ -31,6 +31,7 @@ typedef struct test_radio_state {
     int hangup_all;
     int wifi_enabled;
     gboolean last_wifi_on;
+    gboolean last_wfc_in_apm;
     char last_wifi_ifname[16];
     int wifi_ip;
     int wifi_associated;
@@ -96,6 +97,7 @@ void test_request_complete(int tx_status, int error);
 
 /* Fake properties, NetworkManager and ConnMan */
 extern const char* test_wifi_interface;
+extern const char* test_wfc_enable; /* persist.vendor.mtk.wfc.enable */
 extern int test_nm_initialized;
 extern int test_nm_freed;
 extern gboolean test_nm_found;

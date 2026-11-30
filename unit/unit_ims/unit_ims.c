@@ -17,6 +17,7 @@
 
 #include <binder_ext_ims.h>
 
+#include <ofono/modem.h>
 #include <ofono/netreg.h>
 #include <ofono/sim.h>
 #include <ofono/watch.h>
@@ -29,6 +30,10 @@
 
 static int test_watch_live;
 static char* test_watch_path;
+static struct ofono_watch* test_watch;
+static ofono_watch_cb_t test_online_cb;
+static void* test_online_data;
+static gboolean test_emergency;
 static const char* test_net_mcc;
 static const char* test_sim_mcc;
 static gboolean test_no_netreg;
@@ -49,6 +54,7 @@ ofono_watch_new(
     test_watch_path = g_strdup(path);
     watch->netreg = test_no_netreg ? NULL : TEST_NETREG;
     watch->sim = TEST_SIM;
+    test_watch = watch;
     return watch;
 }
 
@@ -58,7 +64,53 @@ ofono_watch_unref(
 {
     g_assert(watch);
     test_watch_live--;
+    if (test_watch == watch) {
+        test_watch = NULL;
+    }
     g_free(watch);
+}
+
+unsigned long
+ofono_watch_add_online_changed_handler(
+    struct ofono_watch* watch,
+    ofono_watch_cb_t cb,
+    void* user_data)
+{
+    g_assert(!test_online_cb);
+    test_online_cb = cb;
+    test_online_data = user_data;
+    return 1;
+}
+
+void
+ofono_watch_remove_handler(
+    struct ofono_watch* watch,
+    unsigned long id)
+{
+    g_assert_cmpuint(id, == ,1);
+    test_online_cb = NULL;
+}
+
+ofono_bool_t
+ofono_modem_get_emergency_mode(
+    struct ofono_modem* modem)
+{
+    g_assert(modem);
+    return test_emergency;
+}
+
+/* The modem goes online or offline, as airplane mode does */
+static
+void
+test_set_online(
+    gboolean online)
+{
+    g_assert(test_watch);
+    test_watch->modem = (struct ofono_modem*)&test_watch_live;
+    test_watch->online = online;
+    if (test_online_cb) {
+        test_online_cb(test_watch, test_online_data);
+    }
 }
 
 const char*
@@ -144,6 +196,8 @@ setup_with(
     test_nm_found = TRUE;
     test_cm_created = test_cm_live = 0;
     test_wifi_interface = wifi;
+    test_wfc_enable = "";
+    test_emergency = FALSE;
     test_net_mcc = test_sim_mcc = NULL;
     test_no_netreg = FALSE;
     return mtk_ims_new(slot, test_radio_new(), wfc_preference);
@@ -166,6 +220,7 @@ teardown(
     g_assert_cmpint(test_radio.handlers, == ,0);
     g_assert_cmpint(test_radio.refs, == ,1);
     g_assert_cmpint(test_watch_live, == ,0);
+    g_assert(!test_online_cb);
     g_clear_pointer(&test_watch_path, g_free);
     g_clear_pointer(&test_database, g_free);
 }
@@ -199,6 +254,124 @@ test_register(void)
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_GENERIC_FAILURE, 0);
     g_assert_cmpint(last_result, == ,BINDER_EXT_IMS_RESULT_ERROR);
+    teardown(ext);
+}
+
+/* Airplane mode keeps Wi-Fi calling, as MediaTek's WifiPdnHandler does */
+static
+void
+test_airplane(void)
+{
+    BinderExtIms* ext = setup("");
+
+    test_wfc_enable = "1";
+
+    /* Nothing to tell before IMS is set up */
+    test_set_online(FALSE);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,0);
+
+    test_set_online(TRUE);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert(test_radio.last_wifi_on);
+    g_assert(!test_radio.last_wfc_in_apm);
+
+    test_set_online(FALSE);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,2);
+    g_assert(test_radio.last_wifi_on);
+    g_assert(test_radio.last_wfc_in_apm);
+    g_assert_cmpstr(test_radio.last_wifi_ifname, == ,"wlan0");
+
+    /* Back online, the airplane mode bits go */
+    test_set_online(TRUE);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,3);
+    g_assert(test_radio.last_wifi_on);
+    g_assert(!test_radio.last_wfc_in_apm);
+
+    /* IMS off stays off */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    test_set_online(FALSE);
+    g_assert(!test_radio.last_wifi_on);
+    g_assert(test_radio.last_wfc_in_apm);
+    teardown(ext);
+}
+
+/* IMS set up with the modem already offline tells it so at once */
+static
+void
+test_airplane_at_start(void)
+{
+    BinderExtIms* ext = setup("");
+
+    test_wfc_enable = "2";
+    test_set_online(FALSE);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert(test_radio.last_wifi_on);
+    g_assert(test_radio.last_wfc_in_apm);
+    teardown(ext);
+}
+
+/* Without persist.vendor.mtk.wfc.enable 1 or more, no Wi-Fi calling there */
+static
+void
+test_airplane_wfc_disabled(void)
+{
+    static const char* values[] = { "", "0", "-1", "on", "1x" };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(values); i++) {
+        BinderExtIms* ext = setup("");
+
+        test_wfc_enable = values[i];
+        g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+        test_radio_complete(RADIO_ERROR_NONE, 0);
+        test_set_online(FALSE);
+        g_assert_cmpint(test_radio.wifi_enabled, == ,2);
+        g_assert(test_radio.last_wifi_on);
+        g_assert(!test_radio.last_wfc_in_apm);
+        teardown(ext);
+    }
+}
+
+/* Not while an emergency call is up */
+static
+void
+test_airplane_emergency(void)
+{
+    BinderExtIms* ext = setup("");
+
+    test_wfc_enable = "1";
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    test_emergency = TRUE;
+    test_set_online(FALSE);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,2);
+    g_assert(!test_radio.last_wfc_in_apm);
+
+    /* Once it is over, the next change brings it back */
+    test_emergency = FALSE;
+    test_set_online(FALSE);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,3);
+    g_assert(test_radio.last_wfc_in_apm);
+    teardown(ext);
+}
+
+/* No modem yet is not airplane mode */
+static
+void
+test_airplane_no_modem(void)
+{
+    BinderExtIms* ext = setup("");
+
+    test_wfc_enable = "1";
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert(!test_radio.last_wfc_in_apm);
     teardown(ext);
 }
 
@@ -654,5 +827,10 @@ main(
         test_wfc_preference_association);
     g_test_add_func("/ims/signal_level", test_signal_level);
     g_test_add_func("/ims/location", test_location);
+    g_test_add_func("/ims/airplane", test_airplane);
+    g_test_add_func("/ims/airplane_at_start", test_airplane_at_start);
+    g_test_add_func("/ims/airplane_wfc_disabled", test_airplane_wfc_disabled);
+    g_test_add_func("/ims/airplane_emergency", test_airplane_emergency);
+    g_test_add_func("/ims/airplane_no_modem", test_airplane_no_modem);
     return g_test_run();
 }
