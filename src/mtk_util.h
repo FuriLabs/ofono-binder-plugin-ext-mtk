@@ -61,6 +61,15 @@ mtk_util_status_report_ref(
     G_GNUC_INTERNAL;
 
 /*
+ * Emergency numbers per 3GPP TS 22.101 10.1.1: 112 and 911 always, the
+ * rest only without a SIM. We can't tell, so all of them.
+ */
+gboolean
+mtk_util_is_emergency_number(
+    const char* number)
+    G_GNUC_INTERNAL;
+
+/*
  * Comma separated IPv4 addresses from an "au" variant (NetworkManager's
  * Nameservers), and how many. Free with g_free.
  */
