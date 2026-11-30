@@ -142,6 +142,31 @@ test_dns(void)
     g_variant_unref(wrong);
 }
 
+static
+void
+test_status_report_ref(void)
+{
+    static const guint8 report[] = { 2, 0x91, 0x13, 0x06, 0x2a };
+    static const guint8 no_smsc[] = { 0, 0x02, 0xff };
+    static const guint8 deliver[] = { 0, 0x04, 0x2a };
+    static const guint8 cut_off[] = { 2, 0x91, 0x13, 0x06 };
+    static const guint8 only_smsc[] = { 2, 0x91, 0x13 };
+    guint ref = 0;
+
+    g_assert(mtk_util_status_report_ref(report, sizeof(report), &ref));
+    g_assert_cmpuint(ref, == ,0x2a);
+    g_assert(mtk_util_status_report_ref(no_smsc, sizeof(no_smsc), &ref));
+    g_assert_cmpuint(ref, == ,0xff);
+
+    ref = 7;
+    g_assert(!mtk_util_status_report_ref(deliver, sizeof(deliver), &ref));
+    g_assert(!mtk_util_status_report_ref(cut_off, sizeof(cut_off), &ref));
+    g_assert(!mtk_util_status_report_ref(only_smsc, sizeof(only_smsc), &ref));
+    g_assert(!mtk_util_status_report_ref(report, 0, &ref));
+    g_assert(!mtk_util_status_report_ref(NULL, 5, &ref));
+    g_assert_cmpuint(ref, == ,7);
+}
+
 int
 main(
     int argc,
@@ -155,5 +180,6 @@ main(
     g_test_add_func("/util/modem_path", test_modem_path);
     g_test_add_func("/util/at_text", test_at_text);
     g_test_add_func("/util/dns", test_dns);
+    g_test_add_func("/util/status_report_ref", test_status_report_ref);
     return g_test_run();
 }
