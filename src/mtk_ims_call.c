@@ -23,6 +23,7 @@
 #include "binder_util.h"
 
 #include <binder_ext_call_impl.h>
+#include <binder_ext_ims_impl.h> /* BINDER_EXT_IMS_INTERFACE_VERSION */
 
 #include <ofono/log.h>
 
@@ -37,6 +38,9 @@
 #include <gutil_macros.h>
 #include <gutil_misc.h>
 
+/* BINDER_EXT_CALL_FLAG_IWLAN came with IMS interface version 2 */
+#define MTK_IMS_CALL_HAVE_IWLAN (BINDER_EXT_IMS_INTERFACE_VERSION >= 2)
+
 typedef GObjectClass MtkImsCallClass;
 typedef struct mtk_ims_call {
     GObject parent;
@@ -49,6 +53,7 @@ typedef struct mtk_ims_call {
     gulong call_info_id;
     gulong econf_id;
     gulong conf_info_id;
+    gulong bearer_id;
     guint last_id;
     guint conf_id; /* the conference host, hidden as MPTY */
     guint32 joining; /* ids +ECONF added, the RIL drops them next */
@@ -295,6 +300,46 @@ mtk_ims_call_find(
         }
     }
     return NULL;
+}
+
+/* Calls go over the network IMS is registered over */
+static
+BINDER_EXT_CALL_FLAGS
+mtk_ims_call_bearer_flags(
+    MtkImsCall* self)
+{
+#if MTK_IMS_CALL_HAVE_IWLAN
+    if (mtk_radio_ext_get_ims_bearer(self->radio_ext) == MTK_IMS_BEARER_WIFI) {
+        return BINDER_EXT_CALL_FLAG_IWLAN;
+    }
+#endif
+    return BINDER_EXT_CALL_FLAGS_NONE;
+}
+
+static
+void
+mtk_ims_call_bearer_changed(
+    MtkRadioExt* radio,
+    void* user_data)
+{
+#if MTK_IMS_CALL_HAVE_IWLAN
+    MtkImsCall* self = THIS(user_data);
+    const BINDER_EXT_CALL_FLAGS iwlan = mtk_ims_call_bearer_flags(self);
+    gboolean changed = FALSE;
+
+    for (guint i = 0; i < self->calls->len; i++) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i);
+
+        if ((call->flags & BINDER_EXT_CALL_FLAG_IWLAN) != iwlan) {
+            call->flags = (call->flags & ~BINDER_EXT_CALL_FLAG_IWLAN) | iwlan;
+            changed = TRUE;
+        }
+    }
+    if (changed) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+    }
+#endif
 }
 
 /* Reports the call as gone and frees it */
@@ -556,6 +601,7 @@ mtk_ims_call_handle_call_info(
                 self->dialing &= ~bit;
                 call = mtk_ims_call_info_new(call_id, call_mode, FALSE,
                     number);
+                call->flags |= mtk_ims_call_bearer_flags(self);
                 call->state = BINDER_EXT_CALL_STATE_DIALING;
                 g_ptr_array_add(self->calls, call);
                 g_signal_emit(self,
@@ -571,6 +617,7 @@ mtk_ims_call_handle_call_info(
         /* Only an incoming call starts with the setup message */
         call = mtk_ims_call_info_new(call_id, call_mode,
             msg_type == CALL_INFO_MSG_TYPE_SETUP, number);
+        call->flags |= mtk_ims_call_bearer_flags(self);
         g_ptr_array_add(self->calls, call);
     }
     if (CALL_MODE_IS_CONF_HOST(call_mode)) {
@@ -1317,6 +1364,8 @@ mtk_ims_call_new(
                 mtk_ims_call_handle_econf, self);
         self->conf_info_id = mtk_radio_ext_add_conf_info_handler(radio_ext,
                 mtk_ims_call_handle_conf_info, self);
+        self->bearer_id = mtk_radio_ext_add_ims_bearer_handler(radio_ext,
+                mtk_ims_call_bearer_changed, self);
         /* A dial that held the active call waits for it to be listed */
         g_signal_connect(self, SIGNAL_CALL_STATE_CHANGED_NAME,
             G_CALLBACK(mtk_ims_call_held_dial_changed), NULL);
@@ -1343,6 +1392,7 @@ mtk_ims_call_finalize(
     mtk_radio_ext_remove_handler(self->radio_ext, self->call_info_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->econf_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->conf_info_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->bearer_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
