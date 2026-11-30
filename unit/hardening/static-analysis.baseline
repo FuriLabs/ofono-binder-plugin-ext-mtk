@@ -89,8 +89,6 @@ clang-tidy: src/mtk_radio_ext_hidl.c: The value '-1' provided to the cast expres
   why: -1 is UBports' "not found" value for the indication id, checked before it is used as one
 clang-tidy: src/mtk_radio_ext_hidl.c: macro argument should be enclosed in parentheses [bugprone-macro-parentheses]
   why: the macros expand to designated initializers ([ID] = code,), which can't take parentheses
-cppcheck: src/mtk_ims_sms.c: Memory leak: self.sms [memleak]
-  why: self is a GObject; the array is freed in mtk_ims_sms_finalize, which cppcheck does not follow
 cppcheck: src/nm_dbus.c: Memory leak: nm_proxy [memleak]
   why: g_dbus_proxy_new_sync returned NULL when error is set, nothing to release
 flawfinder: src/binder_util.c: [1] (buffer) strlen
