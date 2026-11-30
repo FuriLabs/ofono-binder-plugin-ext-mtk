@@ -92,6 +92,25 @@ mtk_util_quote_dns_servers(
     const char* servers)
     G_GNUC_INTERNAL;
 
+/*
+ * ISO 3166 alpha-2 country (upper case) of a mobile country code, from
+ * mobile-broadband-provider-info. NULL if unknown. Free with g_free.
+ */
+char*
+mtk_util_country_for_mcc(
+    const char* database,
+    const char* mcc)
+    G_GNUC_INTERNAL;
+
+/*
+ * The Wi-Fi calling preference by its name in the slot's configuration:
+ * "wifi", "cellular" or "wifi-only". WFC_PREFERENCE_NONE for anything else.
+ */
+guint
+mtk_util_wfc_preference(
+    const char* name)
+    G_GNUC_INTERNAL;
+
 /* The prefix length of a dotted IPv4 netmask, 0 if it is not one */
 guint32
 mtk_util_ipv4_prefix_len(

@@ -14,6 +14,8 @@
  */
 
 #include "mtk_util.h"
+#include "mtk_radio_ext.h"
+#include "mtk_radio_ext_types.h"
 
 #include <arpa/inet.h>
 #include <string.h>
@@ -218,6 +220,129 @@ mtk_util_ipv4_prefix_len(
         }
     }
     return 0;
+}
+
+typedef struct mtk_util_country_parse {
+    const char* mcc;
+    char* country;      /* the <country> we're in */
+    char* found;
+} MtkUtilCountryParse;
+
+static
+const char*
+mtk_util_attribute(
+    const char** names,
+    const char** values,
+    const char* name)
+{
+    guint i;
+
+    for (i = 0; names[i]; i++) {
+        if (!strcmp(names[i], name)) {
+            return values[i];
+        }
+    }
+    return NULL;
+}
+
+static
+void
+mtk_util_country_start(
+    GMarkupParseContext* context,
+    const char* element,
+    const char** names,
+    const char** values,
+    gpointer user_data,
+    GError** error)
+{
+    MtkUtilCountryParse* parse = user_data;
+
+    if (!strcmp(element, "country")) {
+        const char* code = mtk_util_attribute(names, values, "code");
+
+        g_free(parse->country);
+        /* Two letters, or it's not a country */
+        parse->country = (code && g_ascii_isalpha(code[0]) &&
+            g_ascii_isalpha(code[1]) && !code[2]) ?
+            g_ascii_strup(code, -1) : NULL;
+    } else if (!strcmp(element, "network-id") && parse->country &&
+        !g_strcmp0(mtk_util_attribute(names, values, "mcc"), parse->mcc)) {
+        parse->found = g_strdup(parse->country);
+        /* That's all we wanted, the rest needn't be read */
+        g_set_error_literal(error, G_MARKUP_ERROR,
+            G_MARKUP_ERROR_INVALID_CONTENT, "found");
+    }
+}
+
+static
+void
+mtk_util_country_end(
+    GMarkupParseContext* context,
+    const char* element,
+    gpointer user_data,
+    GError** error)
+{
+    MtkUtilCountryParse* parse = user_data;
+
+    if (!strcmp(element, "country")) {
+        g_free(parse->country);
+        parse->country = NULL;
+    }
+}
+
+char*
+mtk_util_country_for_mcc(
+    const char* database,
+    const char* mcc)
+{
+    static const GMarkupParser parser = {
+        mtk_util_country_start, mtk_util_country_end, NULL, NULL, NULL
+    };
+    char* text = NULL;
+    gsize len = 0;
+    guint i;
+    MtkUtilCountryParse parse;
+
+    /* Three digits, or it's not one (a NUL is no digit) */
+    if (!mcc) {
+        return NULL;
+    }
+    for (i = 0; i < 3; i++) {
+        if (!g_ascii_isdigit(mcc[i])) {
+            return NULL;
+        }
+    }
+    if (mcc[3]) {
+        return NULL;
+    }
+
+    memset(&parse, 0, sizeof(parse));
+    parse.mcc = mcc;
+    if (database && g_file_get_contents(database, &text, &len, NULL) &&
+        len <= G_MAXSSIZE) {
+        GMarkupParseContext* context = g_markup_parse_context_new(&parser,
+            0, &parse, NULL);
+
+        g_markup_parse_context_parse(context, text, (gssize)len, NULL);
+        g_markup_parse_context_free(context);
+        g_free(parse.country);
+    }
+    g_free(text);
+    return parse.found;
+}
+
+guint
+mtk_util_wfc_preference(
+    const char* name)
+{
+    if (!g_strcmp0(name, "wifi")) {
+        return WFC_PREFERENCE_WIFI_PREFERRED;
+    } else if (!g_strcmp0(name, "cellular")) {
+        return WFC_PREFERENCE_CELLULAR_PREFERRED;
+    } else if (!g_strcmp0(name, "wifi-only")) {
+        return WFC_PREFERENCE_WIFI_ONLY;
+    }
+    return WFC_PREFERENCE_NONE;
 }
 
 /*
