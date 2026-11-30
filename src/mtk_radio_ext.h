@@ -228,6 +228,21 @@ mtk_radio_ext_hangup_all(
     GDestroyNotify destroy,
     void* user_data);
 
+/*
+ * Takes one party out of an IMS conference, the way ImsService's
+ * removeParticipants does. Zero if it can't be sent, the interface may
+ * not have it; destroy isn't called then.
+ */
+guint
+mtk_radio_ext_remove_conference_member(
+    MtkRadioExt* self,
+    guint conf_id,
+    const char* address,
+    guint call_id,
+    MtkRadioExtResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data);
+
 guint
 mtk_radio_ext_send_ims_sms_ex(
     MtkRadioExt* self,
