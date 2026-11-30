@@ -28,6 +28,8 @@ static struct test_radio_pending {
 static struct test_radio_handler {
     gulong id;
     MtkRadioExtCallInfoFunc call_info;
+    MtkRadioExtEconfFunc econf;
+    MtkRadioExtConfInfoFunc conf_info;
     MtkRadioExtImsRegStatusFunc reg_status;
     MtkRadioExtImsRegistrationInfoFunc reg_info;
     MtkRadioExtSmsReportFunc sms_report;
@@ -75,13 +77,36 @@ test_radio_complete(
     int error,
     guint msg_ref)
 {
-    g_assert_cmpuint(pending.id, != ,0);
-    if (pending.complete) {
-        pending.complete(RADIO, error, pending.user_data);
-    } else if (pending.sms_complete) {
-        pending.sms_complete(RADIO, error, msg_ref, pending.user_data);
+    /* Taken off first: the answer may send the next request */
+    struct test_radio_pending p = pending;
+
+    g_assert_cmpuint(p.id, != ,0);
+    memset(&pending, 0, sizeof(pending));
+    if (p.complete) {
+        p.complete(RADIO, error, p.user_data);
+    } else if (p.sms_complete) {
+        p.sms_complete(RADIO, error, msg_ref, p.user_data);
     }
-    test_radio_release();
+    if (p.destroy) {
+        p.destroy(p.user_data);
+    }
+}
+
+void
+test_radio_call_info_mode(
+    guint id,
+    CallInfoMsgType type,
+    guint mode,
+    const char* number)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].call_info) {
+            handlers[i].call_info(RADIO, id, type, mode, number,
+                handlers[i].user_data);
+        }
+    }
 }
 
 void
@@ -90,14 +115,47 @@ test_radio_call_info(
     CallInfoMsgType type,
     const char* number)
 {
+    test_radio_call_info_mode(id, type, 0, number);
+}
+
+void
+test_radio_econf(
+    guint conf_id,
+    guint call_id,
+    gboolean added)
+{
     guint i;
 
     for (i = 0; i < MAX_HANDLERS; i++) {
-        if (handlers[i].call_info) {
-            handlers[i].call_info(RADIO, id, type, 0, number,
+        if (handlers[i].econf) {
+            handlers[i].econf(RADIO, conf_id, call_id, added,
                 handlers[i].user_data);
         }
     }
+}
+
+void
+test_radio_conf_info_gone(
+    const char* const* parties,
+    const char* const* gone)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].conf_info) {
+            handlers[i].conf_info(RADIO, parties, gone,
+                handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_conf_info(
+    const char* const* parties)
+{
+    static const char* const none[] = { NULL };
+
+    test_radio_conf_info_gone(parties, none);
 }
 
 void
@@ -287,6 +345,30 @@ mtk_radio_ext_add_call_info_handler(
     struct test_radio_handler* h = test_radio_new_handler(user_data);
 
     h->call_info = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->econf = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_conf_info_handler(
+    MtkRadioExt* self,
+    MtkRadioExtConfInfoFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->conf_info = handler;
     return h->id;
 }
 
@@ -503,7 +585,28 @@ mtk_radio_ext_hangup_all(
     void* user_data)
 {
     test_radio.hangup_all++;
-    return 1;
+    return test_radio_submit(complete, NULL, destroy, user_data);
+}
+
+guint
+mtk_radio_ext_remove_conference_member(
+    MtkRadioExt* self,
+    guint conf_id,
+    const char* address,
+    guint call_id,
+    MtkRadioExtResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    if (test_radio.no_conf_remove) {
+        return 0;
+    }
+    test_radio.conf_removes++;
+    test_radio.last_conf_id = conf_id;
+    test_radio.last_conf_call_id = call_id;
+    test_radio_copy(test_radio.last_conf_address,
+        sizeof(test_radio.last_conf_address), address);
+    return test_radio_submit(complete, NULL, destroy, user_data);
 }
 
 guint
