@@ -225,6 +225,22 @@ test_prefix_len(void)
     g_assert_cmpuint(mtk_util_ipv4_prefix_len(NULL), == ,0);
 }
 
+/*
+ * setWifiEnabled's cause, against MediaTek's generateWifiEnableCause:
+ * 16 SEND_APM, 8 APM_ON, 4 SEND_WIFI, 2 WIFI_ON, 1 WFC_IN_APM
+ */
+static
+void
+test_wifi_enable_cause(void)
+{
+    /* Airplane mode with Wi-Fi calling, Wi-Fi on and off */
+    g_assert_cmpuint(mtk_util_wifi_enable_cause(TRUE, TRUE), == ,31);
+    g_assert_cmpuint(mtk_util_wifi_enable_cause(FALSE, TRUE), == ,29);
+    /* Online, or no Wi-Fi calling in airplane mode */
+    g_assert_cmpuint(mtk_util_wifi_enable_cause(TRUE, FALSE), == ,22);
+    g_assert_cmpuint(mtk_util_wifi_enable_cause(FALSE, FALSE), == ,20);
+}
+
 static
 void
 test_status_report_ref(void)
@@ -395,6 +411,7 @@ main(
     g_test_add_func("/util/dns_connman", test_dns_connman);
     g_test_add_func("/util/quote_dns", test_quote_dns);
     g_test_add_func("/util/prefix_len", test_prefix_len);
+    g_test_add_func("/util/wifi_enable_cause", test_wifi_enable_cause);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     g_test_add_func("/util/emergency_number", test_emergency_number);
     g_test_add_func("/util/country", test_country);
