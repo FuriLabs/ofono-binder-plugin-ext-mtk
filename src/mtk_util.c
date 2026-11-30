@@ -469,17 +469,13 @@ mtk_util_conf_number_known(
 MTK_IMS_BEARER
 mtk_util_ims_bearer(
     int register_state,
-    int capability,
-    int eireg_wifi)
+    int capability)
 {
     if (register_state != 1) {
         return MTK_IMS_BEARER_UNKNOWN;
     }
-    if (!(capability & 0x10)) {
-        return MTK_IMS_BEARER_CELLULAR;
-    }
-    return (eireg_wifi < 0) ? MTK_IMS_BEARER_UNKNOWN :
-        eireg_wifi ? MTK_IMS_BEARER_WIFI : MTK_IMS_BEARER_CELLULAR;
+    return (capability & 0x10) ? MTK_IMS_BEARER_WIFI :
+        MTK_IMS_BEARER_CELLULAR;
 }
 
 int
@@ -528,23 +524,12 @@ mtk_util_wfc_pdn_wifi(
     return (values[0] == 1) ? 1 : (values[0] == 0 || values[0] == 2) ? 0 : -1;
 }
 
-gboolean
-mtk_util_eireg_wifi(
-    const gint32* info,
-    gsize count)
-{
-    /* reg_state, reg_type, ext_info, dereg_cause, ims_retry, rat... */
-    return info && count >= 6 && info[0] == 1 && info[1] == 0 &&
-        info[5] == 1;
-}
-
 void
 mtk_util_ims_bearer_state_init(
     MtkUtilImsBearerState* state)
 {
     state->reg_state = 0;
     state->capability = 0;
-    state->eireg_wifi = -1;
 }
 
 static
@@ -552,8 +537,7 @@ MTK_IMS_BEARER
 mtk_util_ims_bearer_state(
     const MtkUtilImsBearerState* state)
 {
-    return mtk_util_ims_bearer(state->reg_state, state->capability,
-        state->eireg_wifi);
+    return mtk_util_ims_bearer(state->reg_state, state->capability);
 }
 
 MTK_IMS_BEARER
@@ -573,8 +557,6 @@ mtk_util_ims_bearer_eireg(
     const gint32* info,
     gsize count)
 {
-    state->eireg_wifi = mtk_util_eireg_wifi(info, count) ? 1 : 0;
-    /* The newer of the two reports wins: see mtk_util.h */
     state->capability = mtk_util_ims_capability_eireg(state->capability,
         info, count);
     return mtk_util_ims_bearer_state(state);
@@ -582,11 +564,9 @@ mtk_util_ims_bearer_eireg(
 
 /*
  * A call over IMS says which bearer IMS is on, as +EIREG does, and is
- * the newer report when it comes: after an oFono restart the modem sends
- * +EIREG only on its next change, and the bearer stayed unknown while
- * calls went over Wi-Fi (MT6835, AIDL, 28 Nov 2026). The Wi-Fi calling
- * PDN coming up or going down says the same, and is the only report of
- * it where the modem never sends +EIREG (MT6771T, HIDL 2.0, 28 Nov 2026).
+ * the newer report when it comes. The Wi-Fi calling PDN coming up or
+ * going down says the same, and is the only report of a handover where
+ * the modem never sends +EIREG (MT6771T, HIDL 2.0, 28 Nov 2026).
  */
 MTK_IMS_BEARER
 mtk_util_ims_bearer_wifi(
@@ -594,7 +574,6 @@ mtk_util_ims_bearer_wifi(
     int wifi)
 {
     if (wifi >= 0) {
-        state->eireg_wifi = wifi;
         state->capability = mtk_util_ims_capability_wifi(state->capability,
             wifi);
     }
