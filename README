@@ -13,6 +13,11 @@ Features
   change after that.
 - Voice over LTE: dial, answer, hang up, DTMF, hold and resume, a second
   call and swapping between the two.
+- Remote hold: when the other party holds or resumes a call (+ECPI 135
+  and 136), oFono's RemoteHeld follows, through a supplementary service
+  notification (MT code 2 or 3) naming the call. Naming it needs
+  BinderExtCallSuppSvcNotify call_id (call interface version 2); against
+  an older library oFono applies it only while there is a single call.
 - Conference calls: merging (the network's conference server hosts the
   conference; oFono keeps the merged calls as its parties) and taking one
   party out of it again (controlImsConferenceCallMember).
