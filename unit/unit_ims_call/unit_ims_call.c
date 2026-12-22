@@ -15,6 +15,7 @@
 #include "mtk_ims_call.h"
 
 #include <binder_ext_call.h>
+#include <binder_ext_call_impl.h>
 #include <binder_ext_ims_impl.h>
 
 #include <radio_request.h>
@@ -137,6 +138,135 @@ dial(
     return binder_ext_call_dial(ext, "+31612", BINDER_EXT_TOA_INTERNATIONAL,
         BINDER_EXT_CALL_CLIR_DEFAULT, BINDER_EXT_CALL_DIAL_FLAGS_NONE,
         on_complete, on_destroy, NULL);
+}
+
+/*==========================================================================*
+ * remote_hold: +ECPI 135/136 go to the plugin as supplementary service
+ * notifications, MT code 2 (held) and 3 (retrieved), for the call
+ *==========================================================================*/
+
+typedef struct test_ssn {
+    int count;
+    BinderExtCallSuppSvcNotify last;
+    char number[32];
+} TestSsn;
+
+static
+void
+on_ssn(
+    BinderExtCall* ext,
+    const BinderExtCallSuppSvcNotify* ssn,
+    void* user_data)
+{
+    TestSsn* t = user_data;
+
+    t->count++;
+    t->last = *ssn;
+    g_strlcpy(t->number, ssn->number ? ssn->number : "", sizeof(t->number));
+    t->last.number = NULL;
+    /* The call is listed by the time the plugin hears of it */
+    g_assert_cmpuint(count_calls(ext), > ,0);
+}
+
+static
+void
+test_check_ssn(
+    const TestSsn* t,
+    int count,
+    int code,
+    guint call_id,
+    const char* number)
+{
+    g_assert_cmpint(t->count, == ,count);
+    g_assert(t->last.mt);
+    g_assert_cmpint(t->last.code, == ,code);
+    g_assert_cmpint(t->last.index, == ,0);
+    g_assert_cmpstr(t->number, == ,number);
+    g_assert_cmpint(t->last.type, == ,(number[0] == '+') ?
+        BINDER_EXT_TOA_INTERNATIONAL : BINDER_EXT_TOA_LOCAL);
+#if BINDER_EXT_CALL_INTERFACE_VERSION >= 2
+    g_assert_cmpuint(t->last.call_id, == ,call_id);
+#endif
+}
+
+static
+void
+test_remote_hold(void)
+{
+    BinderExtCall* ext = setup();
+    TestSsn t;
+    gulong id;
+
+    memset(&t, 0, sizeof(t));
+    id = binder_ext_call_add_ssn_handler(ext, on_ssn, &t);
+    g_assert(id);
+
+    /* Two calls: ours on hold, the other party's resumes and holds */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "+31612345678");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "+31612345678");
+    test_check_ssn(&t, 1, 2, 2, "+31612345678");
+
+    /* Said again: no change, nothing new */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "+31612345678");
+    g_assert_cmpint(t.count, == ,1);
+
+    /* The other call isn't held by its party, a resume is no change */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "111");
+    g_assert_cmpint(t.count, == ,1);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "111");
+    test_check_ssn(&t, 2, 2, 1, "111");
+
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "+31612345678");
+    test_check_ssn(&t, 3, 3, 2, "+31612345678");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "+31612345678");
+    g_assert_cmpint(t.count, == ,3);
+
+    /* Call 1 ends while held; a new call 1 starts unheld */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "111");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_SETUP, "333");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "333");
+    g_assert_cmpint(t.count, == ,3);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "333");
+    test_check_ssn(&t, 4, 2, 1, "333");
+
+    /* A call that isn't listed: nothing for the plugin to put it on */
+    test_radio_call_info(3, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "444");
+    g_assert_cmpint(t.count, == ,4);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+
+    /* But once it is */
+    test_radio_call_info(3, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "444");
+    test_check_ssn(&t, 5, 2, 3, "444");
+
+    /* Each call has its own: call 2 was resumed, so this is news */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "+31612345678");
+    test_check_ssn(&t, 6, 2, 2, "+31612345678");
+
+    binder_ext_call_remove_handler(ext, id);
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "+31612345678");
+    g_assert_cmpint(t.count, == ,6);
+    teardown(ext);
+}
+
+static
+void
+test_remote_hold_big_id(void)
+{
+    BinderExtCall* ext = setup();
+    TestSsn t;
+    gulong id;
+
+    /* No bit for it in the masks: every notification goes out */
+    memset(&t, 0, sizeof(t));
+    id = binder_ext_call_add_ssn_handler(ext, on_ssn, &t);
+    test_radio_call_info(40, CALL_INFO_MSG_TYPE_ACTIVE, "555");
+    test_radio_call_info(40, CALL_INFO_MSG_TYPE_REMOTE_HOLD, "555");
+    test_check_ssn(&t, 1, 2, 40, "555");
+    test_radio_call_info(40, CALL_INFO_MSG_TYPE_REMOTE_RESUME, "555");
+    test_check_ssn(&t, 2, 3, 40, "555");
+    binder_ext_call_remove_handler(ext, id);
+    teardown(ext);
 }
 
 static
@@ -1543,6 +1673,8 @@ main(
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ims_call/list_terminated", test_list_terminated);
+    g_test_add_func("/ims_call/remote_hold", test_remote_hold);
+    g_test_add_func("/ims_call/remote_hold_big_id", test_remote_hold_big_id);
     g_test_add_func("/ims_call/direction", test_direction);
     g_test_add_func("/ims_call/iwlan", test_iwlan);
     g_test_add_func("/ims_call/states", test_states);
