@@ -44,7 +44,7 @@
 
 static
 int
-mtk_plugin_init()
+mtk_plugin_init(void)
 {
     BinderExtPlugin* ext;
 
@@ -57,7 +57,7 @@ mtk_plugin_init()
 
 static
 void
-mtk_plugin_exit()
+mtk_plugin_exit(void)
 {
     DBG("");
     binder_ext_plugin_unregister(mtk_plugin_name);
