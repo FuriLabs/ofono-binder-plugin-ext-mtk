@@ -22,6 +22,7 @@
 
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_iface.h"
+#include "dbus_ext.h"
 
 struct mtk_radio_ext {
     GObject parent;
@@ -36,6 +37,7 @@ struct mtk_radio_ext {
     GBinderLocalObject* mtk_response;
     GBinderLocalObject* mtk_indication;
     /* IAtciResponse/IAtciIndication (NULL if not supported) */
+    DBusExt* dbus;
     GBinderLocalObject* atci_response;
     GBinderLocalObject* atci_indication;
     /* AIDL voice interface (NULL for HIDL) */
@@ -107,6 +109,18 @@ mtk_radio_ext_emit_call_info(
     guint msg_type,
     guint call_mode,
     const char* number) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_sms_status_report(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_new_sms(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len) G_GNUC_INTERNAL;
 
 void
 mtk_radio_ext_emit_ims_reg_status(
