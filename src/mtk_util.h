@@ -1,0 +1,93 @@
+/*
+ *  oFono - Open Source Telephony - binder based adaptation MTK plugin
+ *
+ *  Copyright (C) 2026 Herman van Hazendonk <github.com@herrie.org>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License version 2 as
+ *  published by the Free Software Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ */
+
+#ifndef MTK_UTIL_H
+#define MTK_UTIL_H
+
+#include <glib.h>
+
+/* Decoded callInfoIndication (+ECPI). number points into the input. */
+typedef struct mtk_util_call_info {
+    guint call_id;
+    guint msg_type;
+    guint call_mode;
+    const char* number;
+} MtkUtilCallInfo;
+
+/*
+ * FALSE unless data has the number and the call id, message type and
+ * call mode are numbers, the call id one that oFono can keep.
+ */
+gboolean
+mtk_util_parse_call_info(
+    char* const* data,
+    MtkUtilCallInfo* info)
+    G_GNUC_INTERNAL;
+
+/*
+ * Modem path for "imsSlotN" (HIDL) or "slotN" (AIDL), NULL if slot isn't
+ * one of them. Free with g_free.
+ */
+char*
+mtk_util_modem_path(
+    const char* slot)
+    G_GNUC_INTERNAL;
+
+/* Modem output as valid UTF-8, up to the first NUL. Free with g_free. */
+char*
+mtk_util_at_response_text(
+    const void* data,
+    gsize len)
+    G_GNUC_INTERNAL;
+
+/*
+ * TP-MR of an SMS-STATUS-REPORT PDU that starts with the SMSC address.
+ * FALSE if pdu isn't a complete status report.
+ */
+gboolean
+mtk_util_status_report_ref(
+    const guint8* pdu,
+    gsize len,
+    guint* msg_ref)
+    G_GNUC_INTERNAL;
+
+/*
+ * Emergency numbers per 3GPP TS 22.101 10.1.1: 112 and 911 always, the
+ * rest only without a SIM. We can't tell, so all of them.
+ */
+gboolean
+mtk_util_is_emergency_number(
+    const char* number)
+    G_GNUC_INTERNAL;
+
+/*
+ * Comma separated IPv4 addresses from an "au" variant (NetworkManager's
+ * Nameservers), and how many. Free with g_free.
+ */
+char*
+mtk_util_dns_servers(
+    GVariant* nameservers,
+    guint32* count)
+    G_GNUC_INTERNAL;
+
+#endif /* MTK_UTIL_H */
+
+/*
+ * Local Variables:
+ * mode: C
+ * c-basic-offset: 4
+ * indent-tabs-mode: nil
+ * End:
+ */
