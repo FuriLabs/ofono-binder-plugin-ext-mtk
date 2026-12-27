@@ -243,7 +243,7 @@ mtk_radio_ext_hidl_set_wifi_enabled_args(
     guint32 is_wifi_enabled = va_arg(va, guint32);
     guint32 is_flight_mode_on = va_arg(va, guint32);
 
-    gbinder_writer_append_hidl_string(args, ifname);
+    gbinder_writer_append_hidl_string_copy(args, ifname);
     gbinder_writer_append_int32(args, is_wifi_enabled);
     gbinder_writer_append_int32(args, is_flight_mode_on);
 }
@@ -260,15 +260,15 @@ mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args(
     const char* dns_count = va_arg(va, const char*);
     const char* dns_servers = va_arg(va, const char*);
 
-    gbinder_writer_append_hidl_string(args, if_name);
-    gbinder_writer_append_hidl_string(args, ipv4_addr);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, if_name);
+    gbinder_writer_append_hidl_string_copy(args, ipv4_addr);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(ipv4_prefix_len));
     gbinder_writer_append_int32(args, 0);
-    gbinder_writer_append_hidl_string(args, ipv4_gateway);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, ipv4_gateway);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(dns_count));
-    gbinder_writer_append_hidl_string(args, dns_servers);
+    gbinder_writer_append_hidl_string_copy(args, dns_servers);
 }
 
 static void
@@ -282,16 +282,17 @@ mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
     const char* ipv4Gateway = va_arg(va, const char*);
     const char* dnsCount = va_arg(va, const char*);
     const char* dnsServers = va_arg(va, const char*);
+    /* The vector only points at the strings, which are sent after we return */
     const char* data[] = {
-        ifName,
-        ipv4Addr,
+        gbinder_writer_strdup(args, ifName),
+        gbinder_writer_strdup(args, ipv4Addr),
         "",
-        ipv4PrefixLen,
+        gbinder_writer_strdup(args, ipv4PrefixLen),
         "",
-        ipv4Gateway,
+        gbinder_writer_strdup(args, ipv4Gateway),
         "",
-        dnsCount,
-        dnsServers
+        gbinder_writer_strdup(args, dnsCount),
+        gbinder_writer_strdup(args, dnsServers)
     };
     gssize count = sizeof(data) / sizeof(data[0]);
 
