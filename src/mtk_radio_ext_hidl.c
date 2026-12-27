@@ -18,6 +18,7 @@
 
 #include "mtk_radio_ext_priv.h"
 #include "mtk_radio_ext_iface.h"
+#include "mtk_util.h"
 
 #include <ofono/log.h>
 #include <ofono/misc.h>
@@ -470,13 +471,15 @@ mtk_radio_ext_hidl_handle_call_info_indication(
 {
     char** data = mtk_radio_ext_hidl_read_string_array(self, args);
 
-    if (data && g_strv_length(data) >= 6) {
-        mtk_radio_ext_emit_call_info(self,
-            atoi(data[0]), atoi(data[1]), atoi(data[5]), data[6]);
-        g_strfreev(data);
+    MtkUtilCallInfo info;
+
+    if (mtk_util_parse_call_info(data, &info)) {
+        mtk_radio_ext_emit_call_info(self, info.call_id, info.msg_type,
+            info.call_mode, info.number);
     } else {
         DBG("%s: failed to parse callInfoIndication data", self->slot);
     }
+    g_strfreev(data);
     return TRUE;
 }
 
