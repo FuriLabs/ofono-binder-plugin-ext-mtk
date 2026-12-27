@@ -524,11 +524,11 @@ mtk_radio_ext_hidl_handle_ims_reg_info_ind(
     const GBinderReader* args)
 {
     GBinderReader reader;
-    gsize count = 0, size = 0;
+    gsize count = 0;
     const gint32* vals;
 
     gbinder_reader_copy(&reader, args);
-    vals = gbinder_reader_read_hidl_vec(&reader, &count, &size);
+    vals = gbinder_reader_read_hidl_vec1(&reader, &count, sizeof(gint32));
     if (vals && count >= 7) {
         DBG("%s: IMS registration info indication (imsRegInfoInd):"
             " reg state: %d, reg type: %d, ext info: %d, dereg cause: %d, ims retry: %d, rat: %d, sip uri type: %d",
