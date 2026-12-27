@@ -15,6 +15,8 @@
 
 #include "mtk_util.h"
 
+#include <arpa/inet.h>
+
 /* oFono keeps call ids in a 32-bit mask */
 #define MTK_UTIL_MAX_CALL_ID (31)
 
@@ -57,6 +59,34 @@ mtk_util_parse_call_info(
         return TRUE;
     }
     return FALSE;
+}
+
+char*
+mtk_util_dns_servers(
+    GVariant* nameservers,
+    guint32* count)
+{
+    GString* dns = g_string_new(NULL);
+    guint32 n = 0;
+
+    if (nameservers && g_variant_is_of_type(nameservers,
+        G_VARIANT_TYPE("au"))) {
+        const gsize length = g_variant_n_children(nameservers);
+        gsize i;
+
+        for (i = 0; i < length; i++) {
+            char ip[INET_ADDRSTRLEN];
+            guint32 addr;
+
+            g_variant_get_child(nameservers, i, "u", &addr);
+            if (inet_ntop(AF_INET, &addr, ip, sizeof(ip))) {
+                g_string_append_printf(dns, "%s%s", n ? ", " : "", ip);
+                n++;
+            }
+        }
+    }
+    *count = n;
+    return g_string_free(dns, FALSE);
 }
 
 /*

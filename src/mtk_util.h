@@ -36,6 +36,16 @@ mtk_util_parse_call_info(
     MtkUtilCallInfo* info)
     G_GNUC_INTERNAL;
 
+/*
+ * Comma separated IPv4 addresses from an "au" variant (NetworkManager's
+ * Nameservers), and how many. Free with g_free.
+ */
+char*
+mtk_util_dns_servers(
+    GVariant* nameservers,
+    guint32* count)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_UTIL_H */
 
 /*

@@ -15,9 +15,10 @@
  */
 
 #include "nm_dbus.h"
+#include "mtk_util.h"
 #include <gio/gio.h>
 #include <ofono/log.h>
-#include <arpa/inet.h>
+#include <string.h>
 
 #define NM_DBUS_SERVICE "org.freedesktop.NetworkManager"
 #define NM_DBUS_PATH "/org/freedesktop/NetworkManager"
@@ -55,38 +56,6 @@ nm_info_free(
         g_object_unref(nm_info->connection);
     }
     memset(nm_info, 0, sizeof(NMInfo));
-}
-
-static
-void
-update_dns_servers(
-    NMInfo* nm_info,
-    GVariant* nameservers)
-{
-    if (nameservers) {
-        GString* dns_string = g_string_new(NULL);
-        gsize i, length;
-
-        length = g_variant_n_children(nameservers);
-        nm_info->dns_count = length;
-
-        for (i = 0; i < length; i++) {
-            GVariant* addr_variant = g_variant_get_child_value(nameservers, i);
-            if (g_variant_is_of_type(addr_variant, G_VARIANT_TYPE_UINT32)) {
-                guint32 addr = g_variant_get_uint32(addr_variant);
-                char ip_str[INET_ADDRSTRLEN];
-                inet_ntop(AF_INET, &addr, ip_str, INET_ADDRSTRLEN);
-                g_string_append(dns_string, ip_str);
-            }
-            if (i < length - 1) {
-                g_string_append(dns_string, ", ");
-            }
-            g_variant_unref(addr_variant);
-        }
-
-        g_free(nm_info->dns_servers);
-        nm_info->dns_servers = g_string_free(dns_string, FALSE);
-    }
 }
 
 static
@@ -138,8 +107,9 @@ update_ip4_info(
     }
 
     nameservers = g_dbus_proxy_get_cached_property(proxy, "Nameservers");
-    update_dns_servers(nm_info, nameservers);
     if (nameservers) {
+        nm_info->dns_servers = mtk_util_dns_servers(nameservers,
+            &nm_info->dns_count);
         g_variant_unref(nameservers);
     }
 
