@@ -166,6 +166,9 @@ on_ip4config_properties_changed(
             g_strcmp0(key, "Gateway") == 0 ||
             g_strcmp0(key, "Nameservers") == 0) {
             update_ip4_info(nm_info, proxy);
+
+            /* The loop only frees the value if it runs to the end */
+            g_variant_unref(value);
             break;
         }
     }
@@ -264,7 +267,7 @@ find_iface(
     }
 
     g_variant_get(result, "(ao)", &iter);
-    while (g_variant_iter_loop(iter, "o", &object_path)) {
+    while (g_variant_iter_next(iter, "&o", &object_path)) {
         GDBusProxy* device_proxy;
 
         device_proxy = g_dbus_proxy_new_sync(nm_info->connection,
