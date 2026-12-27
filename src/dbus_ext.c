@@ -60,7 +60,11 @@ dbus_ext_at_command_send(
     }
 
     g_hash_table_insert(ext->atci_requests, GINT_TO_POINTER(serial), dbus_message_ref(msg));
-    ext->dispatch_func(ext->mtk_ext, serial, command);
+    if (!ext->dispatch_func(ext->mtk_ext, serial, command)) {
+        g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
+        return dbus_message_new_error(msg, DBUS_ERROR_FAILED,
+            "Failed to send AT command");
+    }
 
     return NULL;
 }
@@ -189,10 +193,11 @@ gboolean
 dbus_ext_handle_atci_response(
     DBusExt* ext,
     guint32 serial,
+    gboolean ok,
     const void* response_data,
     gsize len)
 {
-    if (!ext || !response_data) {
+    if (!ext) {
         return FALSE;
     }
 
@@ -205,13 +210,22 @@ dbus_ext_handle_atci_response(
         return FALSE;
     }
 
+    if (!ok || (!response_data && len)) {
+        g_dbus_send_message(conn, dbus_message_new_error(dbus_msg,
+            DBUS_ERROR_FAILED, "AT command failed"));
+        g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
+        return TRUE;
+    }
+
     char *response = g_malloc(len + 1);
     if (!response) {
         DBG("Failed to allocate memory for ATCI response data");
         return FALSE;
     }
 
-    memcpy(response, response_data, len);
+    if (len) {
+        memcpy(response, response_data, len);
+    }
     response[len] = '\0';
 
     DBusMessage *reply = dbus_message_new_method_return(dbus_msg);

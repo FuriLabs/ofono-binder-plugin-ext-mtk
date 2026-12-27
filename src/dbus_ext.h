@@ -36,10 +36,12 @@ gboolean
 dbus_ext_handle_atci_response(
     DBusExt* ext,
     guint32 serial,
+    gboolean ok,
     const void* response,
     gsize len);
 
-typedef void (*AtCommandDispatchFunc)(MtkRadioExt* self, guint32 serial, const char* command);
+/* Returns FALSE if the command could not be sent */
+typedef gboolean (*AtCommandDispatchFunc)(MtkRadioExt* self, guint32 serial, const char* command);
 
 void
 dbus_ext_register_dispatch_func(
