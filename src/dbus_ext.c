@@ -26,6 +26,7 @@
 #include "mtk_util.h"
 
 #define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
+#define AT_COMMAND_MAX_LEN (1024)
 
 struct dbus_ext {
     MtkRadioExt* mtk_ext;
@@ -33,7 +34,7 @@ struct dbus_ext {
     struct ofono_modem* modem; /* the one that has our interface */
     gulong modem_watch_id;
     GHashTable* atci_requests;
-    int last_atci_serial;
+    guint32 last_atci_serial;
     AtCommandDispatchFunc dispatch_func;
     char* ril_path;
 };
@@ -53,10 +54,20 @@ dbus_ext_at_command_send(
             "AT command interface not initialized");
     }
 
-    int serial = ext->last_atci_serial++;
+    guint32 serial = 0;
     if (!dbus_message_get_args(msg, NULL, DBUS_TYPE_STRING, &command, DBUS_TYPE_INVALID)) {
         return dbus_message_new_error(msg, DBUS_ERROR_INVALID_ARGS,
             "Failed to parse AT command");
+    }
+
+    if (!command[0] || strlen(command) > AT_COMMAND_MAX_LEN) {
+        return dbus_message_new_error(msg, DBUS_ERROR_INVALID_ARGS,
+            "Invalid AT command");
+    }
+
+    /* Never reuse the serial of a pending command */
+    while (!serial || g_hash_table_contains(ext->atci_requests, GINT_TO_POINTER(serial))) {
+        serial = ++ext->last_atci_serial;
     }
 
     g_hash_table_insert(ext->atci_requests, GINT_TO_POINTER(serial), dbus_message_ref(msg));
