@@ -1284,14 +1284,18 @@ mtk_radio_ext_finalize(
     /* Pending requests need the clients to cancel their transactions */
     g_hash_table_destroy(self->requests);
 
-    gbinder_local_object_unref(self->ims_response);
-    gbinder_local_object_unref(self->ims_indication);
-    gbinder_local_object_unref(self->mtk_response);
-    gbinder_local_object_unref(self->mtk_indication);
-    gbinder_local_object_unref(self->atci_response);
-    gbinder_local_object_unref(self->atci_indication);
-    gbinder_local_object_unref(self->voice_response);
-    gbinder_local_object_unref(self->voice_indication);
+    /*
+     * The RIL may call our callback objects after we're gone: dropping
+     * them takes their handler away.
+     */
+    gbinder_local_object_drop(self->ims_response);
+    gbinder_local_object_drop(self->ims_indication);
+    gbinder_local_object_drop(self->mtk_response);
+    gbinder_local_object_drop(self->mtk_indication);
+    gbinder_local_object_drop(self->atci_response);
+    gbinder_local_object_drop(self->atci_indication);
+    gbinder_local_object_drop(self->voice_response);
+    gbinder_local_object_drop(self->voice_indication);
     gbinder_client_unref(self->client);
     gbinder_client_unref(self->voice_client);
     gbinder_remote_object_unref(self->remote);
