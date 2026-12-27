@@ -277,7 +277,8 @@ mtk_ims_call_handle_call_info(
 
     if (msg_type == CALL_INFO_MSG_TYPE_DISCONNECTED) {
         g_signal_emit(THIS(user_data),
-                      mtk_ims_call_signals[SIGNAL_CALL_DISCONNECTED], 0, call_id, "");
+                      mtk_ims_call_signals[SIGNAL_CALL_DISCONNECTED], 0, call_id,
+                      BINDER_EXT_CALL_DISCONNECT_UNKNOWN);
         g_ptr_array_remove(self->calls, call);
     }
 
