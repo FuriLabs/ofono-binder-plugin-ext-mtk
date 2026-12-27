@@ -43,7 +43,8 @@ typedef struct mtk_ims_call {
     MtkRadioExt* radio_ext;
     RadioClient* ims_aosp_client;
     GPtrArray* calls;
-    GHashTable* id_map;
+    GHashTable* requests; /* id => MtkImsCallResultRequest */
+    guint last_id;
 } MtkImsCall;
 
 static
@@ -60,13 +61,11 @@ G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_CALL, mtk_ims_call_iface_init))
 #define PARENT_CLASS mtk_ims_call_parent_class
 
 #define ID_KEY(id) GUINT_TO_POINTER(id)
-#define ID_VALUE(id) GUINT_TO_POINTER(id)
 
 typedef struct mtk_ims_call_result_request {
     int ref_count;
     guint id;
-    guint id_mapped;
-    guint param;
+    RadioRequest* req; /* not a reference, it owns this structure */
     BinderExtCall* ext;
     BinderExtCallResultFunc complete;
     GDestroyNotify destroy;
@@ -96,8 +95,15 @@ mtk_ims_call_result_request_new(
     GDestroyNotify destroy,
     void* user_data)
 {
+    MtkImsCall* self = THIS(ext);
     MtkImsCallResultRequest* req =
         g_slice_new0(MtkImsCallResultRequest);
+
+    /* The id must be unique: the host cancels by id */
+    while (!req->id || g_hash_table_contains(self->requests, ID_KEY(req->id))) {
+        req->id = ++self->last_id;
+    }
+    g_hash_table_insert(self->requests, ID_KEY(req->id), req);
 
     req->ref_count = 1;
     req->ext = binder_ext_call_ref(ext);
@@ -117,9 +123,7 @@ mtk_ims_call_result_request_free(
     if (req->destroy) {
         req->destroy(req->user_data);
     }
-    if (req->id_mapped) {
-        g_hash_table_remove(THIS(ext)->id_map, ID_KEY(req->id_mapped));
-    }
+    g_hash_table_remove(THIS(ext)->requests, ID_KEY(req->id));
     binder_ext_call_unref(ext);
     gutil_slice_free(req);
 }
@@ -348,9 +352,13 @@ mtk_ims_call_dial(
     }
 
     /* Submit the request */
+    result_req->req = req;
     if (radio_request_submit(req)) {
+        const guint id = result_req->id;
+
+        /* The client holds the request until it has completed */
         radio_request_unref(req);
-        return 1; /* not the actual serial, but return something non-null */
+        return id;
     } else {
         /* This also drops the reference to result_req */
         radio_request_unref(req);
@@ -436,10 +444,14 @@ mtk_ims_call_cancel(
     guint id)
 {
     MtkImsCall* self = THIS(ext);
-    const guint mapped = GPOINTER_TO_UINT(g_hash_table_lookup(self->id_map,
-        ID_KEY(id)));
+    MtkImsCallResultRequest* req = g_hash_table_lookup(self->requests,
+        ID_KEY(id));
 
-    mtk_radio_ext_cancel(self->radio_ext, mapped ? mapped : id);
+    if (req) {
+        /* This may free req */
+        req->complete = NULL;
+        radio_request_cancel(req->req);
+    }
 }
 
 static
@@ -548,7 +560,7 @@ mtk_ims_call_finalize(
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
     gutil_ptrv_free((void**)self->calls);
-    g_hash_table_unref(self->id_map);
+    g_hash_table_unref(self->requests);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
 
@@ -558,7 +570,7 @@ mtk_ims_call_init(
     MtkImsCall* self)
 {
     self->pool = gutil_idle_pool_new();
-    self->id_map = g_hash_table_new(g_direct_hash, g_direct_equal);
+    self->requests = g_hash_table_new(g_direct_hash, g_direct_equal);
 }
 
 static
