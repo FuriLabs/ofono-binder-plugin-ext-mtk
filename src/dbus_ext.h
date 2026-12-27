@@ -21,19 +21,20 @@
 #include <glib.h>
 
 typedef struct mtk_radio_ext MtkRadioExt;
+typedef struct dbus_ext DBusExt;
 
-gboolean
+DBusExt*
 dbus_ext_init(
   MtkRadioExt* self,
   const char* slot);
 
 void
 dbus_ext_cleanup(
-    MtkRadioExt* self);
+    DBusExt* ext);
 
 gboolean
 dbus_ext_handle_atci_response(
-    MtkRadioExt* self,
+    DBusExt* ext,
     guint32 serial,
     const void* response,
     gsize len);
@@ -42,7 +43,7 @@ typedef void (*AtCommandDispatchFunc)(MtkRadioExt* self, guint32 serial, const c
 
 void
 dbus_ext_register_dispatch_func(
-    MtkRadioExt* self,
+    DBusExt* ext,
     AtCommandDispatchFunc func);
 
 #endif /* DBUS_EXT_H */

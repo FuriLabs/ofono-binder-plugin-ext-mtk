@@ -36,6 +36,12 @@ mtk_util_parse_call_info(
     MtkUtilCallInfo* info)
     G_GNUC_INTERNAL;
 
+/* Modem path for "imsSlotN", NULL if slot isn't one. Free with g_free. */
+char*
+mtk_util_modem_path(
+    const char* slot)
+    G_GNUC_INTERNAL;
+
 /*
  * Comma separated IPv4 addresses from an "au" variant (NetworkManager's
  * Nameservers), and how many. Free with g_free.

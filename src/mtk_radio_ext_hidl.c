@@ -849,7 +849,8 @@ mtk_radio_ext_hidl_atci_response(
     }
 
     /* Hand off response processing to the D-Bus extension */
-    if (!dbus_ext_handle_atci_response(self, info->serial, vec_data, count)) {
+    if (!dbus_ext_handle_atci_response(self->dbus, info->serial,
+        vec_data, count)) {
         DBG("Failed to handle ATCI response through D-Bus extension");
         *status = GBINDER_STATUS_FAILED;
     } else {
@@ -937,12 +938,13 @@ mtk_radio_ext_hidl_init_atci(
     gbinder_local_request_unref(req);
 
     /* Initialize D-Bus extension */
-    if (!dbus_ext_init(self, self->slot)) {
+    self->dbus = dbus_ext_init(self, self->slot);
+    if (!self->dbus) {
         DBG("Failed to initialize D-Bus extension for slot %s", self->slot);
     }
 
     /* Register AT command dispatch function */
-    dbus_ext_register_dispatch_func(self,
+    dbus_ext_register_dispatch_func(self->dbus,
         mtk_radio_ext_hidl_dispatch_at_command);
 }
 

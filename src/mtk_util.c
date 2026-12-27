@@ -62,6 +62,21 @@ mtk_util_parse_call_info(
 }
 
 char*
+mtk_util_modem_path(
+    const char* slot)
+{
+    static const char prefix[] = "imsSlot";
+    guint index;
+
+    if (slot && g_str_has_prefix(slot, prefix) &&
+        mtk_util_parse_uint(slot + sizeof(prefix) - 1, G_MAXINT, &index) &&
+        index) {
+        return g_strdup_printf("/ril_%u", index - 1);
+    }
+    return NULL;
+}
+
+char*
 mtk_util_dns_servers(
     GVariant* nameservers,
     guint32* count)

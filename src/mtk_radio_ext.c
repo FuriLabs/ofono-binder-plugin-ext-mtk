@@ -1275,7 +1275,7 @@ mtk_radio_ext_finalize(
 {
     MtkRadioExt* self = THIS(object);
 
-    dbus_ext_cleanup(self);
+    dbus_ext_cleanup(self->dbus);
 
     /* Pending requests need the clients to cancel their transactions */
     g_hash_table_destroy(self->requests);

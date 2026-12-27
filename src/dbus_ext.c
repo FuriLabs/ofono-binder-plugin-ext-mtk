@@ -23,20 +23,18 @@
 
 #include "dbus_ext.h"
 #include "mtk_radio_ext.h"
+#include "mtk_util.h"
 
 #define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
 
-typedef struct dbus_ext {
+struct dbus_ext {
     MtkRadioExt* mtk_ext;
     struct ofono_watch* watch;
     GHashTable* atci_requests;
     int last_atci_serial;
     AtCommandDispatchFunc dispatch_func;
     char* ril_path;
-} DBusExt;
-
-/* Keep a global pointer to the D-Bus extension data */
-static DBusExt* g_dbus_ext = NULL;
+};
 
 /* ofono does not expose ofono_modem's type definition, so we stub it
    to get just what we need. */
@@ -123,84 +121,79 @@ dbus_ext_modem_watch(
     }
 }
 
-gboolean
+DBusExt*
 dbus_ext_init(
     MtkRadioExt* self,
     const char* slot)
 {
+    DBusExt* ext;
+
     if (!self || !slot) {
-        return FALSE;
+        return NULL;
     }
 
-    g_dbus_ext = g_new0(DBusExt, 1);
-    if (!g_dbus_ext) {
-        return FALSE;
-    }
-
-    g_dbus_ext->mtk_ext = self;
-    g_dbus_ext->atci_requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+    ext = g_new0(DBusExt, 1);
+    ext->mtk_ext = self;
+    ext->atci_requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
         NULL, (GDestroyNotify)dbus_message_unref);
 
-    if (g_str_has_prefix(slot, "imsSlot")) {
-        gint slot_number = slot[strlen(slot) - 1] - '0';
-        g_dbus_ext->ril_path = g_strdup_printf("/ril_%d", slot_number - 1);
+    ext->ril_path = mtk_util_modem_path(slot);
+    if (ext->ril_path) {
+        ext->watch = ofono_watch_new(ext->ril_path);
+        ofono_watch_add_modem_changed_handler(ext->watch,
+            dbus_ext_modem_watch, ext);
 
-        g_dbus_ext->watch = ofono_watch_new(g_dbus_ext->ril_path);
-        ofono_watch_add_modem_changed_handler(g_dbus_ext->watch,
-            dbus_ext_modem_watch, g_dbus_ext);
-
-        ofono_modem_find(dbus_ext_modem_find, g_dbus_ext);
+        ofono_modem_find(dbus_ext_modem_find, ext);
     } else {
         ofono_warn("Unexpected slot format: %s", slot);
-        dbus_ext_cleanup(self);
-        return FALSE;
+        dbus_ext_cleanup(ext);
+        return NULL;
     }
 
-    return TRUE;
+    return ext;
 }
 
 void
 dbus_ext_cleanup(
-    MtkRadioExt* self)
+    DBusExt* ext)
 {
-    if (g_dbus_ext) {
-        if (g_dbus_ext->watch) {
-            ofono_watch_unref(g_dbus_ext->watch);
+    if (ext) {
+        if (ext->watch) {
+            ofono_watch_unref(ext->watch);
         }
 
-        if (g_dbus_ext->atci_requests) {
-            g_hash_table_destroy(g_dbus_ext->atci_requests);
+        if (ext->atci_requests) {
+            g_hash_table_destroy(ext->atci_requests);
         }
 
-        g_free(g_dbus_ext->ril_path);
-        g_free(g_dbus_ext);
-        g_dbus_ext = NULL;
+        g_free(ext->ril_path);
+        g_free(ext);
     }
 }
 
 void
 dbus_ext_register_dispatch_func(
-    MtkRadioExt* self,
+    DBusExt* ext,
     AtCommandDispatchFunc func)
 {
-    if (g_dbus_ext) {
-        g_dbus_ext->dispatch_func = func;
+    if (ext) {
+        ext->dispatch_func = func;
     }
 }
 
 gboolean
 dbus_ext_handle_atci_response(
-    MtkRadioExt* self,
+    DBusExt* ext,
     guint32 serial,
     const void* response_data,
     gsize len)
 {
-    if (!g_dbus_ext || !response_data) {
+    if (!ext || !response_data) {
         return FALSE;
     }
 
     DBusConnection *conn = ofono_dbus_get_connection();
-    DBusMessage *dbus_msg = g_hash_table_lookup(g_dbus_ext->atci_requests,
+    DBusMessage *dbus_msg = g_hash_table_lookup(ext->atci_requests,
         GINT_TO_POINTER(serial));
 
     if (!dbus_msg) {
@@ -236,7 +229,7 @@ dbus_ext_handle_atci_response(
         DBG("Failed to send DBus reply message");
     }
 
-    g_hash_table_remove(g_dbus_ext->atci_requests, GINT_TO_POINTER(serial));
+    g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
 
     dbus_message_unref(reply);
     g_free(response);
