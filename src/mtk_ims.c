@@ -215,8 +215,7 @@ mtk_ims_nm_callback_wrapper(
         ipv4_prefix_len,
         ipv4_gateway,
         dns_count,
-        dns_servers,
-        NULL, NULL, NULL);
+        dns_servers);
 }
 
 /*==========================================================================*
@@ -263,8 +262,7 @@ mtk_ims_set_registration(
             NULL, NULL, NULL);
 
         mtk_radio_ext_set_wifi_enabled(self->radio_ext,
-            self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */,
-            NULL, NULL, NULL);
+            self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */);
 
         DBG("wifi interface is %s", self->ifname);
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {

@@ -830,6 +830,45 @@ mtk_radio_ext_result_request_submit(
     return 0;
 }
 
+/* For requests whose response goes to an interface we don't listen on */
+static
+void
+mtk_radio_ext_send_untracked(
+    MtkRadioExt* self,
+    MTK_RADIO_REQ req_id,
+    MtkRadioExtArgWriteFunc write_args,
+    ...)
+{
+    if (G_LIKELY(self)) {
+        const gint32 req_code = mtk_radio_ext_req_code_for(self, req_id);
+        const MTK_AIDL_INTERFACE aidl_iface =
+            mtk_radio_ext_aidl_iface_for_req(self, req_id, req_code);
+        const guint serial = mtk_radio_ext_new_req_id();
+        GBinderClient* client = self->client;
+        GBinderLocalRequest* args;
+        GBinderWriter writer;
+        va_list va;
+
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+            aidl_iface == MTK_AIDL_VOICE && self->voice_client) {
+            client = self->voice_client;
+        }
+        args = gbinder_client_new_request2(client, req_code);
+        gbinder_local_request_init_writer(args, &writer);
+        gbinder_writer_append_int32(&writer, serial);
+        va_start(va, write_args);
+        write_args(&writer, va);
+        va_end(va);
+        if (self->iface_type == MTK_RADIO_IFACE_AIDL &&
+            self->iface && self->iface->client_id >= 0) {
+            gbinder_writer_append_int32(&writer, self->iface->client_id);
+        }
+        mtk_radio_ext_call(self, req_code, serial, aidl_iface, args,
+            NULL, NULL, NULL);
+        gbinder_local_request_unref(args);
+    }
+}
+
 static
 MtkRadioExt*
 mtk_radio_ext_create(
@@ -1060,26 +1099,20 @@ mtk_radio_ext_set_ims_cfg(
         viwifi_enable, sms_enable, eims_enable);
 }
 
-guint
+void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
     char* ifname,
     guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data)
+    guint32 is_flight_mode_on)
 {
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_WIFI_ENABLED),
-        0, // setWifiEnabledResponse is in IMtkRadioExResponse which we do not subscribe to (we don't really need to either), give a dummy value for now
+    /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
         self->iface->set_wifi_enabled_args,
-        complete, destroy, user_data,
         ifname, is_wifi_enabled, is_flight_mode_on);
 }
 
-guint
+void
 mtk_radio_ext_set_wifi_ip_address(
     MtkRadioExt* self,
     const char* iface,
@@ -1087,10 +1120,7 @@ mtk_radio_ext_set_wifi_ip_address(
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
     guint32 dns_count,
-    const char* dns_servers,
-    MtkRadioExtResultFunc complete,
-    GDestroyNotify destroy,
-    void* user_data)
+    const char* dns_servers)
 {
     char ipv4_prefix_len_str[16];
     char dns_count_str[16];
@@ -1098,12 +1128,9 @@ mtk_radio_ext_set_wifi_ip_address(
     snprintf(ipv4_prefix_len_str, sizeof(ipv4_prefix_len_str), "%u", ipv4_prefix_len);
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
-        mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS),
-        0, // sendWifiIpAddressResponse is in IMtkRadioExResponse which we do not subscribe to, give a dummy value for now
+    /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
+    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
-        complete, destroy, user_data,
         iface, ipv4_addr, ipv4_prefix_len_str,
         ipv4_gateway, dns_count_str, dns_servers);
 }
