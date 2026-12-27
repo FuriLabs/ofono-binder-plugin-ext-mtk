@@ -1129,10 +1129,12 @@ mtk_radio_ext_set_wifi_ip_address(
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
     /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
+    /* NetworkManager may not have an address or a gateway (yet) */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
-        iface, ipv4_addr, ipv4_prefix_len_str,
-        ipv4_gateway, dns_count_str, dns_servers);
+        iface, ipv4_addr ? ipv4_addr : "", ipv4_prefix_len_str,
+        ipv4_gateway ? ipv4_gateway : "", dns_count_str,
+        dns_servers ? dns_servers : "");
 }
 
 static
