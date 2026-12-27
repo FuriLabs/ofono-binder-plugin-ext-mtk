@@ -321,6 +321,18 @@ mtk_radio_ext_aidl_handle_indication(
     return TRUE;
 }
 
+
+/* An array count, at most one element per 4 bytes left */
+static
+gboolean
+mtk_radio_ext_aidl_read_count(
+    GBinderReader* reader,
+    gint32* count)
+{
+    return gbinder_reader_read_int32(reader, count) && *count > 0 &&
+        (gsize)*count <= gbinder_reader_bytes_remaining(reader) / 4;
+}
+
 static const IncomingCallNotification*
 mtk_radio_ext_aidl_read_incoming_call_notification(
     MtkRadioExt* self,
@@ -406,7 +418,7 @@ mtk_radio_ext_aidl_read_string_array(
     char** data = NULL;
 
     gbinder_reader_copy(&reader, args);
-    if (gbinder_reader_read_int32(&reader, &count) && count > 0) {
+    if (mtk_radio_ext_aidl_read_count(&reader, &count)) {
         data = g_new0(char*, count + 1);
         for (int i = 0; i < count; i++) {
             data[i] = gbinder_reader_read_string16(&reader);
@@ -449,7 +461,7 @@ mtk_radio_ext_aidl_read_int_array(
 
     gbinder_reader_copy(&reader, args);
     *count = 0;
-    if (gbinder_reader_read_int32(&reader, &acount) && acount > 0) {
+    if (mtk_radio_ext_aidl_read_count(&reader, &acount)) {
         data = g_new0(gint32, acount);
         for (gint32 i = 0; i < acount; i++) {
             if (!gbinder_reader_read_int32(&reader, &data[i])) {
@@ -657,7 +669,7 @@ mtk_radio_ext_aidl_handle_sip_reg_info_ind(
     gbinder_reader_copy(&reader, args);
     gbinder_reader_read_int32(&reader, &account_id);
     gbinder_reader_read_int32(&reader, &response_code);
-    if (gbinder_reader_read_int32(&reader, &count) && count > 0) {
+    if (mtk_radio_ext_aidl_read_count(&reader, &count)) {
         data = g_new0(char*, count + 1);
         for (int i = 0; i < count; i++) {
             data[i] = gbinder_reader_read_string16(&reader);
