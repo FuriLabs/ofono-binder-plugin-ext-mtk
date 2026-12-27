@@ -325,7 +325,7 @@ nm_initialize(
 {
     GError* error = NULL;
 
-    memset(nm_info, 0, sizeof(NMInfo));
+    nm_info_free(nm_info);
     nm_info->connection = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
     if (error) {
         g_error_free(error);

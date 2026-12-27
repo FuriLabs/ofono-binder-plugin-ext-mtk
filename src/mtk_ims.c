@@ -265,6 +265,11 @@ mtk_ims_set_registration(
             self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */);
 
         DBG("wifi interface is %s", self->ifname);
+    }
+
+    /* Each registration replaces the previous watch, if there was one */
+    nm_info_free(&self->nm_info);
+    if (have_wifi_interface && enabled) {
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
         } else {
