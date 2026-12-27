@@ -586,7 +586,7 @@ mtk_ims_call_finalize(
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
-    gutil_ptrv_free((void**)self->calls);
+    g_ptr_array_unref(self->calls);
     g_hash_table_unref(self->requests);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
