@@ -24,6 +24,20 @@
 #define NM_DEVICE_INTERFACE "org.freedesktop.NetworkManager.Device"
 #define NM_IP4CONFIG_INTERFACE "org.freedesktop.NetworkManager.IP4Config"
 
+/* Someone else may hold the proxy, it must not call us after this */
+static
+void
+nm_info_release_proxy(
+    GDBusProxy** proxy,
+    NMInfo* nm_info)
+{
+    if (*proxy) {
+        g_signal_handlers_disconnect_by_data(*proxy, nm_info);
+        g_object_unref(*proxy);
+        *proxy = NULL;
+    }
+}
+
 void
 nm_info_free(
     NMInfo* nm_info)
@@ -34,12 +48,8 @@ nm_info_free(
     g_free(nm_info->ipv4_addr);
     g_free(nm_info->ipv4_gateway);
     g_free(nm_info->dns_servers);
-    if (nm_info->iface_proxy) {
-        g_object_unref(nm_info->iface_proxy);
-    }
-    if (nm_info->ip4config_proxy) {
-        g_object_unref(nm_info->ip4config_proxy);
-    }
+    nm_info_release_proxy(&nm_info->iface_proxy, nm_info);
+    nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
     if (nm_info->connection) {
         g_object_unref(nm_info->connection);
     }
@@ -169,8 +179,7 @@ setup_ip4config_proxy(
 {
     GError* error = NULL;
 
-    if (nm_info->ip4config_proxy)
-        g_object_unref(nm_info->ip4config_proxy);
+    nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
 
     nm_info->ip4config_proxy = g_dbus_proxy_new_sync(nm_info->connection,
                                             G_DBUS_PROXY_FLAGS_NONE,
