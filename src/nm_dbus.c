@@ -217,11 +217,9 @@ on_interface_properties_changed(
     g_variant_iter_init(&iter, changed_properties);
     while (g_variant_iter_loop(&iter, "{&sv}", &key, &value)) {
         if (g_strcmp0(key, "Ip4Config") == 0) {
-            const gchar* ip4config_path;
-
-            ip4config_path = g_variant_get_string(value, NULL);
             if (g_variant_is_of_type(value, G_VARIANT_TYPE_OBJECT_PATH)) {
-                setup_ip4config_proxy(nm_info, ip4config_path);
+                setup_ip4config_proxy(nm_info,
+                    g_variant_get_string(value, NULL));
             }
         }
     }
