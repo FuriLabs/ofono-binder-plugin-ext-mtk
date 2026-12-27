@@ -16,6 +16,7 @@
 
 #include "nm_dbus.h"
 #include <gio/gio.h>
+#include <ofono/log.h>
 #include <arpa/inet.h>
 
 #define NM_DBUS_SERVICE "org.freedesktop.NetworkManager"
@@ -183,6 +184,12 @@ setup_ip4config_proxy(
     GError* error = NULL;
 
     nm_info_release_proxy(&nm_info->ip4config_proxy, nm_info);
+
+    /* "/" means that the device has no IPv4 configuration */
+    if (!g_strcmp0(ip4config_path, "/")) {
+        DBG("The device has no IPv4 configuration");
+        return;
+    }
 
     nm_info->ip4config_proxy = g_dbus_proxy_new_sync(nm_info->connection,
                                             G_DBUS_PROXY_FLAGS_NONE,
