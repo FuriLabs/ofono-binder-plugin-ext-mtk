@@ -162,8 +162,15 @@ mtk_ims_call_radio_request_complete(
     MtkImsCallResultRequest* result_req = user_data;
 
     if (result_req->complete) {
-        result_req->complete(result_req->ext, error ? BINDER_EXT_CALL_RESULT_ERROR :
-            BINDER_EXT_CALL_RESULT_OK, result_req->user_data);
+        BINDER_EXT_CALL_RESULT result;
+
+        /* A failed or timed out transaction comes with RADIO_ERROR_NONE */
+        if (status != RADIO_TX_STATUS_OK || error) {
+            result = BINDER_EXT_CALL_RESULT_ERROR;
+        } else {
+            result = BINDER_EXT_CALL_RESULT_OK;
+        }
+        result_req->complete(result_req->ext, result, result_req->user_data);
     }
 }
 
