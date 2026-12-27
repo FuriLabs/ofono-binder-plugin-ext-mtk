@@ -30,16 +30,12 @@
 struct dbus_ext {
     MtkRadioExt* mtk_ext;
     struct ofono_watch* watch;
+    struct ofono_modem* modem; /* the one that has our interface */
+    gulong modem_watch_id;
     GHashTable* atci_requests;
     int last_atci_serial;
     AtCommandDispatchFunc dispatch_func;
     char* ril_path;
-};
-
-/* ofono does not expose ofono_modem's type definition, so we stub it
-   to get just what we need. */
-struct ofono_modem {
-    const char *path;
 };
 
 static
@@ -82,30 +78,33 @@ static const GDBusSignalTable at_command_signals[] = {
 };
 
 static
-ofono_bool_t
-dbus_ext_modem_find(
-    struct ofono_modem* modem,
-    void *user_data)
+void
+dbus_ext_modem_update(
+    DBusExt* ext)
 {
-    DBusExt *ext = user_data;
+    struct ofono_modem* modem = ext->watch->modem;
 
-    if (!modem || !ext || !ext->ril_path) {
-        return FALSE;
-    }
-
-    if (g_str_equal(modem->path, ext->ril_path)) {
+    if (ext->modem != modem) {
         DBusConnection *conn = ofono_dbus_get_connection();
 
-        if (!g_dbus_register_interface(conn, ext->ril_path, AT_COMMAND_INTERFACE,
-            at_command_methods, at_command_signals, NULL, ext, NULL)) {
-            DBG("Failed to register AT command interface");
-            return FALSE;
+        if (ext->modem) {
+            /* The old modem may be gone, don't touch it */
+            g_dbus_unregister_interface(conn, ext->ril_path,
+                AT_COMMAND_INTERFACE);
+            ext->modem = NULL;
         }
 
-        ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
-        return TRUE;
+        if (modem) {
+            if (!g_dbus_register_interface(conn, ext->ril_path, AT_COMMAND_INTERFACE,
+                at_command_methods, at_command_signals, NULL, ext, NULL)) {
+                DBG("Failed to register AT command interface");
+                return;
+            }
+
+            ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
+            ext->modem = modem;
+        }
     }
-    return FALSE;
 }
 
 static
@@ -114,11 +113,7 @@ dbus_ext_modem_watch(
     struct ofono_watch *watch,
     void *data)
 {
-    DBusExt* ext = data;
-
-    if (ext && ext->ril_path) {
-        ofono_modem_find(dbus_ext_modem_find, ext);
-    }
+    dbus_ext_modem_update(data);
 }
 
 DBusExt*
@@ -140,10 +135,10 @@ dbus_ext_init(
     ext->ril_path = mtk_util_modem_path(slot);
     if (ext->ril_path) {
         ext->watch = ofono_watch_new(ext->ril_path);
-        ofono_watch_add_modem_changed_handler(ext->watch,
+        ext->modem_watch_id = ofono_watch_add_modem_changed_handler(ext->watch,
             dbus_ext_modem_watch, ext);
 
-        ofono_modem_find(dbus_ext_modem_find, ext);
+        dbus_ext_modem_update(ext);
     } else {
         ofono_warn("Unexpected slot format: %s", slot);
         dbus_ext_cleanup(ext);
@@ -159,6 +154,15 @@ dbus_ext_cleanup(
 {
     if (ext) {
         if (ext->watch) {
+            ofono_watch_remove_handler(ext->watch, ext->modem_watch_id);
+            if (ext->modem) {
+                g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                    ext->ril_path, AT_COMMAND_INTERFACE);
+                if (ext->watch->modem == ext->modem) {
+                    ofono_modem_remove_interface(ext->modem,
+                        AT_COMMAND_INTERFACE);
+                }
+            }
             ofono_watch_unref(ext->watch);
         }
 
