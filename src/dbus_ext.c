@@ -182,6 +182,16 @@ dbus_ext_cleanup(
         }
 
         if (ext->atci_requests) {
+            GHashTableIter it;
+            gpointer dbus_msg;
+
+            /* Don't leave the callers waiting */
+            g_hash_table_iter_init(&it, ext->atci_requests);
+            while (g_hash_table_iter_next(&it, NULL, &dbus_msg)) {
+                g_dbus_send_message(ofono_dbus_get_connection(),
+                    dbus_message_new_error(dbus_msg, DBUS_ERROR_FAILED,
+                        "Modem is gone"));
+            }
             g_hash_table_destroy(ext->atci_requests);
         }
 
