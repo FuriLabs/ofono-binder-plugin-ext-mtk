@@ -188,19 +188,17 @@ mtk_ims_sms_gsm_message(
     GBinderWriter* writer,
     RadioGsmSmsMessage* msg,
     const unsigned char* pdu,
-    int pdu_len,
     int tpdu_len,
     const GBinderParent* parent)
 {
     char* tpdu;
-    int smsc_len = pdu_len - tpdu_len;
     guint msg_index;
 
     binder_copy_hidl_string(writer, &msg->smscPdu, NULL);
 
     msg->pdu.len = tpdu_len * 2;
     tpdu = gbinder_writer_malloc(writer, msg->pdu.len + 1);
-    ofono_encode_hex(pdu + smsc_len, tpdu_len, tpdu);
+    ofono_encode_hex(pdu, tpdu_len, tpdu);
     msg->pdu.data.str = tpdu;
     DBG("PDU: %s", tpdu);
 
@@ -214,7 +212,6 @@ static void
 mtk_radio_ext_hidl_sms_ims_message(
     GBinderWriter* writer,
     const unsigned char* pdu,
-    int pdu_len,
     int tpdu_len)
 {
     RadioImsSmsMessage* ims = gbinder_writer_new0(writer, RadioImsSmsMessage);
@@ -231,7 +228,7 @@ mtk_radio_ext_hidl_sms_ims_message(
     gbinder_writer_append_buffer_object_with_parent(writer, NULL, 0, &parent);
 
     parent.offset = G_STRUCT_OFFSET(RadioImsSmsMessage, gsmMessage.data.ptr);
-    mtk_ims_sms_gsm_message(writer, gsm, pdu, pdu_len, tpdu_len, &parent);
+    mtk_ims_sms_gsm_message(writer, gsm, pdu, tpdu_len, &parent);
 }
 
 static void

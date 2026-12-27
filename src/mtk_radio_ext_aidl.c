@@ -154,10 +154,8 @@ static void
 mtk_radio_ext_aidl_sms_ims_message(
     GBinderWriter* writer,
     const unsigned char* pdu,
-    int pdu_len,
     int tpdu_len)
 {
-    int smsc_len = pdu_len - tpdu_len;
     char* tpdu;
     gsize ims_initial_size;
     gsize gsm_initial_size;
@@ -180,10 +178,11 @@ mtk_radio_ext_aidl_sms_ims_message(
     gsm_initial_size = gbinder_writer_bytes_written(writer);
     gbinder_writer_append_int32(writer, -1);
 
-    gbinder_writer_append_string16_len(writer, (const char*)pdu, smsc_len);
+    /* smscPdu: empty, as the HIDL message has it */
+    gbinder_writer_append_string16(writer, "");
 
     tpdu = g_malloc(tpdu_len * 2 + 1);
-    ofono_encode_hex(pdu + smsc_len, tpdu_len, tpdu);
+    ofono_encode_hex(pdu, tpdu_len, tpdu);
     DBG("AIDL SMS PDU: %s", tpdu);
     gbinder_writer_append_string16(writer, tpdu);
     g_free(tpdu);
