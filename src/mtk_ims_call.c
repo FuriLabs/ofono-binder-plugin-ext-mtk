@@ -304,17 +304,14 @@ mtk_ims_call_dial(
     RadioRequest* req;
     MtkImsCallResultRequest* result_req = NULL;
 
-    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
-                                                 user_data);
-
     if (!self->ims_aosp_client) {
+        /* Zero tells the caller it failed, and the caller cleans up */
         DBG("No AOSP IRadio imsSlot client available, can't place dial request");
-        if (complete) {
-            complete(ext, BINDER_EXT_CALL_RESULT_ERROR, user_data);
-        }
-        mtk_ims_call_result_request_unref(result_req);
         return 0;
     }
+
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+                                                 user_data);
 
     /* dial(int32 serial, Dial dialInfo) */
     req = radio_request_new(self->ims_aosp_client, code, &writer,
@@ -350,14 +347,12 @@ mtk_ims_call_dial(
             (gint32)(gbinder_writer_bytes_written(&writer) - initial_size));
     }
 
-    // result_req = mtk_ims_call_result_request_new(ext, complete, destroy, user_data);
-
     /* Submit the request */
     if (radio_request_submit(req)) {
         radio_request_unref(req);
         return 1; /* not the actual serial, but return something non-null */
     } else {
-        mtk_ims_call_result_request_unref(result_req);
+        /* This also drops the reference to result_req */
         radio_request_unref(req);
         return 0;
     }
