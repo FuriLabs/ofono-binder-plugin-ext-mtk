@@ -210,6 +210,7 @@ BinderExtCallInfo*
 mtk_ims_call_info_new(
     guint call_id,
     guint call_mode,
+    gboolean incoming,
     const char* number)
 {
     const gsize number_len = strlen(number);
@@ -222,7 +223,10 @@ mtk_ims_call_info_new(
     dest->name = NULL;
     dest->state = BINDER_EXT_CALL_STATE_INVALID;
     dest->type = BINDER_EXT_CALL_TYPE_VOICE;
-    dest->flags = BINDER_EXT_CALL_FLAG_IMS | BINDER_EXT_CALL_FLAG_INCOMING;
+    dest->flags = BINDER_EXT_CALL_FLAG_IMS;
+    if (incoming) {
+        dest->flags |= BINDER_EXT_CALL_FLAG_INCOMING;
+    }
 
     dest->number = ptr;
     memcpy(ptr, number, number_len);
@@ -243,6 +247,7 @@ mtk_ims_call_handle_call_info(
     MtkImsCall* self = THIS(user_data);
     BinderExtCallInfo* call = NULL;
     BINDER_EXT_CALL_STATE state = mtk_ims_call_msg_type_to_state(msg_type);
+    gboolean incoming;
 
     for (guint i = 0; i < self->calls->len; i++) {
         BinderExtCallInfo* info =
@@ -263,7 +268,9 @@ mtk_ims_call_handle_call_info(
     }
 
     if (!call) {
-        call = mtk_ims_call_info_new(call_id, call_mode, number);
+        /* Only an incoming call starts with the setup message */
+        incoming = msg_type == CALL_INFO_MSG_TYPE_SETUP;
+        call = mtk_ims_call_info_new(call_id, call_mode, incoming, number);
         g_ptr_array_add(self->calls, call);
     }
     call->state = state;
