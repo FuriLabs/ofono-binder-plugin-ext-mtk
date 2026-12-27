@@ -16,6 +16,7 @@
 #include "mtk_util.h"
 
 #include <arpa/inet.h>
+#include <string.h>
 
 /* oFono keeps call ids in a 32-bit mask */
 #define MTK_UTIL_MAX_CALL_ID (31)
@@ -74,6 +75,22 @@ mtk_util_modem_path(
         return g_strdup_printf("/ril_%u", index - 1);
     }
     return NULL;
+}
+
+char*
+mtk_util_at_response_text(
+    const void* data,
+    gsize len)
+{
+    const char* text = data;
+
+    /* D-Bus strings can't have NULs in them and must be valid UTF-8 */
+    if (text && len) {
+        const char* end = memchr(text, 0, len);
+
+        return g_utf8_make_valid(text, end ? end - text : (gssize)len);
+    }
+    return g_strdup("");
 }
 
 char*

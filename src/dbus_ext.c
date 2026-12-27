@@ -238,16 +238,7 @@ dbus_ext_handle_atci_response(
         return TRUE;
     }
 
-    char *response = g_malloc(len + 1);
-    if (!response) {
-        DBG("Failed to allocate memory for ATCI response data");
-        return FALSE;
-    }
-
-    if (len) {
-        memcpy(response, response_data, len);
-    }
-    response[len] = '\0';
+    char *response = mtk_util_at_response_text(response_data, len);
 
     DBusMessage *reply = dbus_message_new_method_return(dbus_msg);
     if (!reply) {
