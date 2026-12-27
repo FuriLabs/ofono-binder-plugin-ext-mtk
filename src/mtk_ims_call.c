@@ -209,7 +209,7 @@ BinderExtCallInfo*
 mtk_ims_call_info_new(
     guint call_id,
     guint call_mode,
-    char* number)
+    const char* number)
 {
     const gsize number_len = strlen(number);
     const gsize total = G_ALIGN8(sizeof(BinderExtCallInfo)) +
@@ -225,7 +225,6 @@ mtk_ims_call_info_new(
 
     dest->number = ptr;
     memcpy(ptr, number, number_len);
-    ptr += G_ALIGN8(number_len + 1);
 
     return dest;
 }
@@ -237,7 +236,7 @@ mtk_ims_call_handle_call_info(
     guint call_id,
     CallInfoMsgType msg_type,
     guint call_mode,
-    char* number,
+    const char* number,
     void* user_data)
 {
     MtkImsCall* self = THIS(user_data);
@@ -249,7 +248,7 @@ mtk_ims_call_handle_call_info(
         return;
     }
 
-    for (int i = 0; i < self->calls->len; i++) {
+    for (guint i = 0; i < self->calls->len; i++) {
         BinderExtCallInfo* info =
             (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
         if (info->call_id == call_id) {
@@ -261,7 +260,7 @@ mtk_ims_call_handle_call_info(
         call = mtk_ims_call_info_new(call_id, call_mode, number);
         g_ptr_array_add(self->calls, call);
     }
-    call->state = mtk_ims_call_msg_type_to_state(msg_type);
+    call->state = state;
 
     if (msg_type == CALL_INFO_MSG_TYPE_DISCONNECTED) {
         g_signal_emit(THIS(user_data),
