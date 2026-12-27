@@ -1201,6 +1201,10 @@ mtk_radio_ext_finalize(
     MtkRadioExt* self = THIS(object);
 
     dbus_ext_cleanup(self);
+
+    /* Pending requests need the clients to cancel their transactions */
+    g_hash_table_destroy(self->requests);
+
     gbinder_local_object_unref(self->ims_response);
     gbinder_local_object_unref(self->ims_indication);
     gbinder_local_object_unref(self->mtk_response);
@@ -1214,7 +1218,6 @@ mtk_radio_ext_finalize(
     gbinder_remote_object_unref(self->remote);
     gbinder_remote_object_unref(self->voice_remote);
     gutil_idle_pool_unref(self->pool);
-    g_hash_table_destroy(self->requests);
     g_free(self->slot);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
