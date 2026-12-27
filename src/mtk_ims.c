@@ -302,6 +302,7 @@ mtk_ims_cancel(
      * above mtk_ims_set_registration() call.
      */
     DBG("%s %u", self->slot, id);
+    mtk_radio_ext_cancel(self->radio_ext, id);
 }
 
 static
