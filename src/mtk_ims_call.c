@@ -425,9 +425,14 @@ mtk_ims_call_hangup(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
-    mtk_radio_ext_hangup_all(self->radio_ext,
-        NULL, NULL, NULL);
 
+    /*
+     * No per-call IMS hangup, and hanging up all is only right for a
+     * single call. Zero makes the caller hang up this call by id.
+     */
+    if (self->calls->len == 1) {
+        mtk_radio_ext_hangup_all(self->radio_ext, NULL, NULL, NULL);
+    }
     return 0;
 }
 
