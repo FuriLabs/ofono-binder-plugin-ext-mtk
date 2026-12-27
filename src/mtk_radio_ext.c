@@ -1143,6 +1143,16 @@ mtk_radio_ext_send_ims_sms_ex(
     return 0;
 }
 
+void
+mtk_radio_ext_remove_handler(
+    MtkRadioExt* self,
+    gulong id)
+{
+    if (G_LIKELY(self) && G_LIKELY(id)) {
+        g_signal_handler_disconnect(self, id);
+    }
+}
+
 gulong
 mtk_radio_ext_add_ims_reg_status_handler(
     MtkRadioExt* self,

@@ -143,6 +143,11 @@ mtk_radio_ext_send_ims_sms_ex(
     GDestroyNotify destroy,
     void* user_data);
 
+void
+mtk_radio_ext_remove_handler(
+    MtkRadioExt* self,
+    gulong id);
+
 gulong
 mtk_radio_ext_add_ims_reg_status_handler(
     MtkRadioExt* self,

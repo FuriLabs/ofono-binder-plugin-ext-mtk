@@ -62,6 +62,8 @@ typedef struct mtk_ims {
     MtkRadioExt* radio_ext;
     BINDER_EXT_IMS_STATE ims_state;
     NMInfo nm_info;
+    gulong reg_status_id;
+    gulong reg_info_id;
     char ifname[32];
 } MtkIms;
 
@@ -349,10 +351,10 @@ mtk_ims_new(
     self->ims_state = BINDER_EXT_IMS_STATE_NOT_REGISTERED;
 
     if (self->radio_ext) {
-        mtk_radio_ext_add_ims_reg_status_handler(self->radio_ext,
-            mtk_ims_reg_status_changed, self);
-        mtk_radio_ext_add_ims_registration_info_handler(self->radio_ext,
-            mtk_ims_registration_info_changed, self);
+        self->reg_status_id = mtk_radio_ext_add_ims_reg_status_handler(
+            self->radio_ext, mtk_ims_reg_status_changed, self);
+        self->reg_info_id = mtk_radio_ext_add_ims_registration_info_handler(
+            self->radio_ext, mtk_ims_registration_info_changed, self);
     }
 
     return BINDER_EXT_IMS(self);
@@ -369,9 +371,11 @@ mtk_ims_finalize(
 {
     MtkIms* self = THIS(object);
 
-    g_free(self->slot);
-    mtk_radio_ext_unref(self->radio_ext);
     nm_info_free(&self->nm_info);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
+    mtk_radio_ext_unref(self->radio_ext);
+    g_free(self->slot);
 
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
