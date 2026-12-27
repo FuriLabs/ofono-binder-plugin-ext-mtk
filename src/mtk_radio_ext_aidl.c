@@ -367,6 +367,12 @@ mtk_radio_ext_aidl_read_incoming_call_notification(
     toNumber = gbinder_reader_read_string16(&reader);
     if (!callId) {
         DBG("%s: failed to parse AIDL IncomingCallNotification fields", self->slot);
+        g_free(number);
+        g_free(type);
+        g_free(callMode);
+        g_free(seqNo);
+        g_free(redirectNumber);
+        g_free(toNumber);
         return NULL;
     }
 
