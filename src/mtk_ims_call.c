@@ -196,7 +196,8 @@ mtk_ims_call_msg_type_to_state(
     case CALL_INFO_MSG_TYPE_DISCONNECTED:
         return BINDER_EXT_CALL_STATE_DISCONNECTED;
     case CALL_INFO_MSG_TYPE_REMOTE_HOLD:
-        return BINDER_EXT_CALL_STATE_WAITING;
+        /* Held by the other party, it's still our active call */
+        return BINDER_EXT_CALL_STATE_ACTIVE;
     case CALL_INFO_MSG_TYPE_REMOTE_RESUME:
         return BINDER_EXT_CALL_STATE_ACTIVE;
     default:
