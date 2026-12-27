@@ -244,11 +244,6 @@ mtk_ims_call_handle_call_info(
     BinderExtCallInfo* call = NULL;
     BINDER_EXT_CALL_STATE state = mtk_ims_call_msg_type_to_state(msg_type);
 
-    if (state == BINDER_EXT_CALL_STATE_INVALID) {
-        /* Do not report unhandled call states to ofono */
-        return;
-    }
-
     for (guint i = 0; i < self->calls->len; i++) {
         BinderExtCallInfo* info =
             (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
@@ -257,6 +252,16 @@ mtk_ims_call_handle_call_info(
             break;
         }
     }
+    if (state == BINDER_EXT_CALL_STATE_INVALID) {
+        /* Do not report unhandled call states to ofono */
+        DBG("Ignoring message type %d for call %u", msg_type, call_id);
+        return;
+    } else if (state == BINDER_EXT_CALL_STATE_DISCONNECTED && !call) {
+        /* Nothing to report for a call nobody has heard of */
+        DBG("Ignoring the end of unknown call %u", call_id);
+        return;
+    }
+
     if (!call) {
         call = mtk_ims_call_info_new(call_id, call_mode, number);
         g_ptr_array_add(self->calls, call);
