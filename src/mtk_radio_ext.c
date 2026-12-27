@@ -770,6 +770,9 @@ mtk_radio_ext_result_request_submit(
             /* Success */
             return req_id;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(req_id));
     }
     return 0;
@@ -1138,6 +1141,9 @@ mtk_radio_ext_send_ims_sms_ex(
             /* Success */
             return req_id;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(req_id));
     }
     return 0;

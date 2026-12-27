@@ -187,6 +187,8 @@ mtk_ims_sms_send(
                                         req);
 
     if (ret == 0) {
+        /* The caller releases its own data on failure */
+        req->destroy = NULL;
         mtk_ims_sms_result_request_unref(req);
     }
 
