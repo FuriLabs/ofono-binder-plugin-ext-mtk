@@ -64,7 +64,7 @@ typedef struct mtk_ims {
     NMInfo nm_info;
     gulong reg_status_id;
     gulong reg_info_id;
-    char ifname[32];
+    char ifname[PROP_VALUE_MAX];
 } MtkIms;
 
 static
