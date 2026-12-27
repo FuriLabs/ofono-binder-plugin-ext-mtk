@@ -667,15 +667,15 @@ mtk_radio_ext_aidl_handle_sip_reg_info_ind(
         }
     }
 
-    if (data && g_strv_length(data) >= 4) {
+    if (data && g_strv_length(data) >= 5) {
         DBG("%s: SIP Registration info indication (sipRegInfoInd):"
             " account id: %d, response code: %d, direction: %s, msg type: %s, method: %s, reason phrase: %s, warn text: %s",
             self->slot, account_id, response_code,
             data[0], data[1], data[2], data[3], data[4]);
-        g_strfreev(data);
     } else {
         DBG("%s: failed to parse sipRegInfoInd data", self->slot);
     }
+    g_strfreev(data);
     return TRUE;
 }
 
