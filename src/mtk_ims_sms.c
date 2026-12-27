@@ -200,7 +200,7 @@ mtk_ims_sms_cancel(
     BinderExtSms* ext,
     guint id)
 {
-    DBG("cancel is not implemented yet");
+    mtk_radio_ext_cancel(THIS(ext)->radio_ext, id);
 }
 
 static
