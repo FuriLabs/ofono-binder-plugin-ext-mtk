@@ -17,26 +17,42 @@
 #ifndef NM_DBUS_H
 #define NM_DBUS_H
 
+#include "cm_dbus.h"
+
 #include <gio/gio.h>
 
 typedef struct {
     GDBusConnection* connection;
     GDBusProxy* iface_proxy;
+    GDBusProxy* wireless_proxy;
+    GDBusProxy* ap_proxy;
     GDBusProxy* ip4config_proxy;
+    gboolean have_ap;       /* last reported, as CmWifi */
+    char* ssid;
+    char* bssid;
+    guint mtu;
+    char* mac;
+    guint strength;
     char* ipv4_addr;
     guint32 ipv4_prefix_len;
     char* ipv4_gateway;
     guint32 dns_count;
     char* dns_servers;
     void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data);
+    CmWifiFunc wifi_callback;
     void* user_data;
 } NMInfo;
 
+/*
+ * wifi_callback may be NULL. It gets the active access point, with
+ * NetworkManager's strength (also the RSSI plus 120), before the address.
+ */
 gboolean
 nm_initialize(
     NMInfo* nm_info,
     const char* iface_name,
     void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data),
+    CmWifiFunc wifi_callback,
     void* user_data);
 
 void
