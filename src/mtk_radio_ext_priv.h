@@ -22,6 +22,7 @@
 
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_iface.h"
+#include "dbus_ext.h"
 
 struct mtk_radio_ext {
     GObject parent;
@@ -36,11 +37,16 @@ struct mtk_radio_ext {
     GBinderLocalObject* mtk_response;
     GBinderLocalObject* mtk_indication;
     /* IAtciResponse/IAtciIndication (NULL if not supported) */
+    DBusExt* dbus;
     GBinderLocalObject* atci_response;
     GBinderLocalObject* atci_indication;
+    /* IMwiRadioResponse/IMwiRadioIndication (NULL if not supported) */
+    GBinderLocalObject* mwi_response;
+    GBinderLocalObject* mwi_indication;
     /* AIDL voice interface (NULL for HIDL) */
     GBinderClient* voice_client;
     GBinderRemoteObject* voice_remote;
+    GBinderClient* modem_client; /* AIDL IMtkRadioExModem, for AT commands */
     GBinderLocalObject* voice_response;
     GBinderLocalObject* voice_indication;
     GUtilIdlePool* pool;
@@ -89,6 +95,12 @@ mtk_radio_ext_call(
     GDestroyNotify destroy,
     void* user_data) G_GNUC_INTERNAL;
 
+/* setResponseFunctionsMwi, where the interface has it */
+void
+mtk_radio_ext_init_mwi(
+    MtkRadioExt* self,
+    GBinderServiceManager* sm) G_GNUC_INTERNAL;
+
 void
 mtk_radio_ext_log_req(
     MtkRadioExt* self,
@@ -107,6 +119,18 @@ mtk_radio_ext_emit_call_info(
     guint msg_type,
     guint call_mode,
     const char* number) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_sms_status_report(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len) G_GNUC_INTERNAL;
+
+void
+mtk_radio_ext_emit_new_sms(
+    MtkRadioExt* self,
+    const void* pdu,
+    guint pdu_len) G_GNUC_INTERNAL;
 
 void
 mtk_radio_ext_emit_ims_reg_status(
