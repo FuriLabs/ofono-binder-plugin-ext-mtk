@@ -49,6 +49,30 @@ typedef enum ims_feature_type {
     FEATURE_TYPE_UT_OVER_WIFI = 5,
 } IMS_FEATURE_TYPE;
 
+/*
+ * setWifiEnabled's third value (WifiPdnHandler's generateWifiEnableCause).
+ * The RIL sends AT+EWIFIEN only with SEND_WIFI, AT+EWIFIAPM only with
+ * SEND_APM.
+ */
+typedef enum wifi_enable_cause {
+    WIFI_ENABLE_CAUSE_WFC_IN_APM = 0x01,
+    WIFI_ENABLE_CAUSE_WIFI_ON = 0x02,
+    WIFI_ENABLE_CAUSE_SEND_WIFI = 0x04,
+    WIFI_ENABLE_CAUSE_APM_ON = 0x08,
+    WIFI_ENABLE_CAUSE_SEND_APM = 0x10,
+} WIFI_ENABLE_CAUSE;
+
+/* setWfcProfile (AT+EWFCP). NONE is ours: the modem keeps its own. */
+typedef enum wfc_preference {
+    WFC_PREFERENCE_NONE = 0,
+    WFC_PREFERENCE_WIFI_PREFERRED = 1,
+    WFC_PREFERENCE_CELLULAR_PREFERRED = 2,
+    WFC_PREFERENCE_WIFI_ONLY = 3
+} WFC_PREFERENCE;
+
+/* setLocationInfo takes 16 strings, onLocationRequest starts with two */
+#define MTK_LOCATION_INFO_COUNT (16)
+
 /* TelephonyManager.NETWORK_TYPES */
 /* note: the numeric values are different from RADIO_TECH enum */
 typedef enum network_type {
@@ -113,6 +137,15 @@ typedef struct incoming_call_notification {
     GBinderHidlString redirectNumber RADIO_ALIGNED(8);
     GBinderHidlString toNumber RADIO_ALIGNED(8);
 } IncomingCallNotification;
+
+/* A party of an IMS conference (imsConferenceInfoIndication) */
+typedef struct ims_conf_participant {
+    GBinderHidlString user_addr RADIO_ALIGNED(8);
+    GBinderHidlString end_point RADIO_ALIGNED(8);
+    GBinderHidlString entity RADIO_ALIGNED(8);
+    GBinderHidlString display_text RADIO_ALIGNED(8);
+    GBinderHidlString status RADIO_ALIGNED(8);
+} ImsConfParticipant;
 
 typedef struct ims_reg_status_info {
     guint32 report_type RADIO_ALIGNED(4); /* ImsRegStatusReportType */

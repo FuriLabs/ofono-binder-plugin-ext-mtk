@@ -39,6 +39,8 @@
     c(14, 7, setImsEnabled, SET_IMS_ENABLED) \
     c(27, 24, imsBearerStateConfirm, IMS_BEARER_STATE_CONFIRM) \
     c(16, 9, setImsCfg, SET_IMS_CFG) \
+    c(19, 12, controlImsConferenceCallMember, \
+        CONTROL_IMS_CONFERENCE_CALL_MEMBER) \
     c(49, 1, hangupAll, HANGUP_ALL) \
     c(50, 2, setCallIndication, SET_CALL_INDICATION) \
     c(100, 40, sendImsSmsEx, SEND_IMS_SMS_EX) \
