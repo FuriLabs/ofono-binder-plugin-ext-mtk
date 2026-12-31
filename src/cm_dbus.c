@@ -53,6 +53,9 @@ struct cm_watch {
     char* addr;
     guint32 prefix_len;
     char* gateway;
+    char* addr6;            /* NULL without a usable IPv6 address */
+    guint prefix_len6;
+    char* gateway6;
     guint32 dns_count;
     char* dns;
 };
@@ -78,28 +81,46 @@ cm_watch_report(
     char* addr,
     guint32 prefix_len,
     char* gateway,
+    char* addr6,
+    guint prefix_len6,
+    char* gateway6,
     char* dns,
     guint32 dns_count)
 {
     /* Takes the strings */
     if (g_strcmp0(addr, self->addr) || prefix_len != self->prefix_len ||
-        g_strcmp0(gateway, self->gateway) || g_strcmp0(dns, self->dns)) {
+        g_strcmp0(gateway, self->gateway) || g_strcmp0(dns, self->dns) ||
+        g_strcmp0(addr6, self->addr6) || prefix_len6 != self->prefix_len6 ||
+        g_strcmp0(gateway6, self->gateway6)) {
+        CmIpv6 ipv6;
+
         g_free(self->addr);
         g_free(self->gateway);
+        g_free(self->addr6);
+        g_free(self->gateway6);
         g_free(self->dns);
         self->addr = addr;
         self->prefix_len = prefix_len;
         self->gateway = gateway;
+        self->addr6 = addr6;
+        self->prefix_len6 = prefix_len6;
+        self->gateway6 = gateway6;
         self->dns = dns;
         self->dns_count = dns_count;
-        DBG("%s: %s/%u gateway %s, dns %s", self->ifname,
+        DBG("%s: %s/%u gateway %s, %s/%u gateway %s, dns %s", self->ifname,
             addr ? addr : "none", prefix_len, gateway ? gateway : "none",
-            dns ? dns : "none");
-        self->func(addr, prefix_len, gateway, dns_count, dns,
-            self->user_data);
+            addr6 ? addr6 : "none", prefix_len6,
+            gateway6 ? gateway6 : "none", dns ? dns : "none");
+        ipv6.addr = addr6;
+        ipv6.prefix_len = prefix_len6;
+        ipv6.gateway = gateway6 ? gateway6 : "";
+        self->func(addr, prefix_len, gateway, addr6 ? &ipv6 : NULL,
+            dns_count, dns, self->user_data);
     } else {
         g_free(addr);
         g_free(gateway);
+        g_free(addr6);
+        g_free(gateway6);
         g_free(dns);
     }
 }
@@ -109,7 +130,7 @@ void
 cm_watch_report_none(
     CmWatch* self)
 {
-    cm_watch_report(self, NULL, 0, NULL, NULL, 0);
+    cm_watch_report(self, NULL, 0, NULL, NULL, 0, NULL, NULL, 0);
 }
 
 /* Whether this is the connected service of our interface */
@@ -211,6 +232,8 @@ cm_watch_service(
         G_VARIANT_TYPE_VARDICT);
     GVariant* ipv4 = g_variant_lookup_value(props, "IPv4",
         G_VARIANT_TYPE_VARDICT);
+    GVariant* ipv6 = g_variant_lookup_value(props, "IPv6",
+        G_VARIANT_TYPE_VARDICT);
     GVariant* ns = g_variant_lookup_value(props, "Nameservers",
         G_VARIANT_TYPE_STRING_ARRAY);
     char* addr = cm_watch_dict_string(ipv4, "Address");
@@ -228,11 +251,24 @@ cm_watch_service(
 
     if (addr) {
         char* netmask = cm_watch_dict_string(ipv4, "Netmask");
+        char* addr6 = cm_watch_dict_string(ipv6, "Address");
+        char* gateway6 = NULL;
+        guint8 prefix_len6 = 0;
         guint32 dns_count = 0;
-        char* dns = mtk_util_dns_servers(ns, &dns_count);
+        char* dns;
 
+        /* The modem gets the IPv6 address along with the IPv4 one */
+        if (mtk_util_ipv6_usable(addr6)) {
+            g_variant_lookup(ipv6, "PrefixLength", "y", &prefix_len6);
+            gateway6 = cm_watch_dict_string(ipv6, "Gateway");
+        } else {
+            g_free(addr6);
+            addr6 = NULL;
+        }
+        dns = mtk_util_dns_servers(ns, addr6 != NULL, &dns_count);
         cm_watch_report(self, addr, mtk_util_ipv4_prefix_len(netmask),
-            cm_watch_dict_string(ipv4, "Gateway"), dns, dns_count);
+            cm_watch_dict_string(ipv4, "Gateway"), addr6, prefix_len6,
+            gateway6, dns, dns_count);
         g_free(netmask);
     } else {
         /* No IPv4 address yet */
@@ -241,6 +277,9 @@ cm_watch_service(
 
     if (ns) {
         g_variant_unref(ns);
+    }
+    if (ipv6) {
+        g_variant_unref(ipv6);
     }
     if (ipv4) {
         g_variant_unref(ipv4);
@@ -383,6 +422,7 @@ cm_watch_property_changed(
         g_variant_is_of_type(args, G_VARIANT_TYPE("(sv)"))) {
         g_variant_get(args, "(&sv)", &name, &value);
         if (!g_strcmp0(name, "State") || !g_strcmp0(name, "IPv4") ||
+            !g_strcmp0(name, "IPv6") ||
             !g_strcmp0(name, "Nameservers") ||
             !g_strcmp0(name, "Ethernet") || !g_strcmp0(name, "BSSID")) {
             cm_watch_query(self);
@@ -491,6 +531,8 @@ cm_watch_free(
         g_free(self->owner);
         g_free(self->addr);
         g_free(self->gateway);
+        g_free(self->addr6);
+        g_free(self->gateway6);
         g_free(self->dns);
         g_free(self->path);
         g_free(self->ssid);

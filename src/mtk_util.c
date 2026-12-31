@@ -147,6 +147,7 @@ mtk_util_is_emergency_number(
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,
+    gboolean ipv6,
     guint32* count)
 {
     GString* dns = g_string_new(NULL);
@@ -162,7 +163,8 @@ mtk_util_dns_servers(
         while (g_variant_iter_next(&iter, "&s", &server)) {
             struct in_addr addr;
 
-            if (inet_pton(AF_INET, server, &addr) == 1) {
+            if (inet_pton(AF_INET, server, &addr) == 1 ||
+                (ipv6 && mtk_util_ipv6_usable(server))) {
                 g_string_append_printf(dns, "%s%s", n ? "," : "", server);
                 n++;
             }
@@ -185,6 +187,19 @@ mtk_util_dns_servers(
     }
     *count = n;
     return g_string_free(dns, FALSE);
+}
+
+gboolean
+mtk_util_ipv6_usable(
+    const char* addr)
+{
+    struct in6_addr in6;
+
+    return addr && inet_pton(AF_INET6, addr, &in6) == 1 &&
+        !IN6_IS_ADDR_UNSPECIFIED(&in6) && !IN6_IS_ADDR_LOOPBACK(&in6) &&
+        !IN6_IS_ADDR_MULTICAST(&in6) && !IN6_IS_ADDR_LINKLOCAL(&in6) &&
+        !IN6_IS_ADDR_V4MAPPED(&in6) &&
+        (in6.s6_addr[0] & 0xfe) != 0xfc; /* unique local, fc00::/7 */
 }
 
 char*

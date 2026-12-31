@@ -25,12 +25,20 @@
  */
 typedef struct cm_watch CmWatch;
 
+/* The interface's IPv6 address, as mtk_util_ipv6_usable() has it */
+typedef struct cm_ipv6 {
+    const char* addr;
+    guint prefix_len;
+    const char* gateway;    /* "" if none */
+} CmIpv6;
+
 typedef
 void
 (*CmWatchFunc)(
     const char* ipv4_addr,
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
+    const CmIpv6* ipv6,     /* NULL without a usable IPv6 address */
     guint32 dns_count,
     const char* dns_servers,
     void* user_data);

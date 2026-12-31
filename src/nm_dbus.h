@@ -38,7 +38,7 @@ typedef struct {
     char* ipv4_gateway;
     guint32 dns_count;
     char* dns_servers;
-    void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data);
+    CmWatchFunc callback;
     CmWifiFunc wifi_callback;
     void* user_data;
 } NMInfo;
@@ -51,7 +51,7 @@ gboolean
 nm_initialize(
     NMInfo* nm_info,
     const char* iface_name,
-    void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data),
+    CmWatchFunc callback,
     CmWifiFunc wifi_callback,
     void* user_data);
 

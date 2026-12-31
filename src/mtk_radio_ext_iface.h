@@ -119,7 +119,14 @@ struct mtk_radio_ext_iface {
 
     MtkRadioExtSmsWriterFunc sms_ims_message;
     MtkRadioExtArgWriteFunc set_wifi_enabled_args;
+    /*
+     * (const char* ifname, ipv4_addr, ipv6_addr, ipv4_prefix_len,
+     * ipv6_prefix_len, ipv4_gateway, ipv6_gateway, dns_count, dns_servers),
+     * all of them strings. ipv6_addr is "" without an IPv6 address.
+     */
     MtkRadioExtArgWriteFunc set_wifi_ip_address_args;
+    /* (gint32 setting, const char* ifname, const char* value) */
+    MtkRadioExtArgWriteFunc wfc_config_args;
     /* (const char* const* strings, guint count), a vec<string> or String[] */
     MtkRadioExtArgWriteFunc strings_args;
     /*

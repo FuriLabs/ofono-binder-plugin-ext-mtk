@@ -1508,10 +1508,14 @@ mtk_radio_ext_set_wifi_ip_address(
     const char* ipv4_addr,
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
+    const char* ipv6_addr,
+    guint ipv6_prefix_len,
+    const char* ipv6_gateway,
     guint32 dns_count,
     const char* dns_servers)
 {
     char ipv4_prefix_len_str[16];
+    char ipv6_prefix_len_str[16];
     char dns_count_str[16];
     /*
      * Each DNS server quoted, as MediaTek's client does: the RIL strips
@@ -1520,15 +1524,33 @@ mtk_radio_ext_set_wifi_ip_address(
     char* dns = mtk_util_quote_dns_servers(dns_servers);
 
     snprintf(ipv4_prefix_len_str, sizeof(ipv4_prefix_len_str), "%u", ipv4_prefix_len);
+    snprintf(ipv6_prefix_len_str, sizeof(ipv6_prefix_len_str), "%u",
+        ipv6_prefix_len);
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
     /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
     /* NetworkManager may not have an address or a gateway (yet) */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         self->iface->set_wifi_ip_address_args,
-        iface, ipv4_addr ? ipv4_addr : "", ipv4_prefix_len_str,
-        ipv4_gateway ? ipv4_gateway : "", dns_count_str, dns);
+        iface, ipv4_addr ? ipv4_addr : "", ipv6_addr ? ipv6_addr : "",
+        ipv4_prefix_len_str, ipv6_prefix_len_str,
+        ipv4_gateway ? ipv4_gateway : "", ipv6_gateway ? ipv6_gateway : "",
+        dns_count_str, dns);
     g_free(dns);
+}
+
+void
+mtk_radio_ext_set_wfc_config(
+    MtkRadioExt* self,
+    guint setting,
+    const char* ifname,
+    const char* value)
+{
+    if (G_LIKELY(self) && self->iface->wfc_config_args) {
+        DBG("%s: setting %u %s %s", self->slot, setting, ifname, value);
+        mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WFC_CONFIG,
+            self->iface->wfc_config_args, (gint32)setting, ifname, value);
+    }
 }
 
 /* What the RIL takes for "the SNR is not known" (MtkRadioExImpl) */

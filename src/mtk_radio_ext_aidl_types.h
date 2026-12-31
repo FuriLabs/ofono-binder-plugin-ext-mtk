@@ -99,6 +99,7 @@
     c(40, setImscfg,              SET_IMS_CFG) \
     c(42, setWfcProfile,          SET_WFC_PROFILE) \
     c(48, setLocationInfo,        SET_LOCATION_INFO) \
+    c(50, setWfcConfig,           SET_WFC_CONFIG) \
     c(51, setWifiAssociated,      SET_WIFI_ASSOCIATED) \
     c(52, setWifiEnabled,         SET_WIFI_ENABLED) \
     c(53, setWifiIpAddress,       SET_WIFI_IP_ADDRESS) \

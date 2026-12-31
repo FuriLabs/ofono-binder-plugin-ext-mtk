@@ -123,32 +123,52 @@ mtk_radio_ext_aidl_set_wifi_ip_address_args(
     GBinderWriter* args,
     va_list va)
 {
-    const char* ifName = va_arg(va, const char*);
-    const char* ipv4Addr = va_arg(va, const char*);
-    const char* ipv4PrefixLen = va_arg(va, const char*);
-    const char* ipv4Gateway = va_arg(va, const char*);
-    const char* dnsCount = va_arg(va, const char*);
-    const char* dnsServers = va_arg(va, const char*);
+    const char* ifname = va_arg(va, const char*);
+    const char* ipv4_addr = va_arg(va, const char*);
+    const char* ipv6_addr = va_arg(va, const char*);
+    const char* ipv4_prefix_len = va_arg(va, const char*);
+    const char* ipv6_prefix_len = va_arg(va, const char*);
+    const char* ipv4_gateway = va_arg(va, const char*);
+    const char* ipv6_gateway = va_arg(va, const char*);
+    const char* dns_count = va_arg(va, const char*);
+    const char* dns_servers = va_arg(va, const char*);
+    const gboolean ipv6 = ipv6_addr[0] != 0;
     const char* data[] = {
-        ifName,
-        ipv4Addr,
-        "",
-        ipv4PrefixLen,
-        "",
-        ipv4Gateway,
-        "",
-        dnsCount,
-        dnsServers
+        ifname,
+        ipv4_addr,
+        ipv6 ? ipv6_addr : "",
+        ipv4_prefix_len,
+        ipv6 ? ipv6_prefix_len : "",
+        ipv4_gateway,
+        ipv6 ? ipv6_gateway : "",
+        dns_count,
+        dns_servers
     };
-    gssize count = sizeof(data) / sizeof(data[0]);
+    guint i;
 
-    DBG("ifName: %s, ipv4Addr: %s, ipv4PrefixLen: %s, ipv4Gateway: %s, dnsCount: %s, dnsServers: %s",
-        ifName, ipv4Addr, ipv4PrefixLen, ipv4Gateway, dnsCount, dnsServers);
-
-    gbinder_writer_append_int32(args, count);
-    for (int i = 0; i < count; i++) {
+    DBG("%s: %s/%s gateway %s, %s/%s gateway %s, %s DNS servers %s", ifname,
+        ipv4_addr, ipv4_prefix_len, ipv4_gateway, ipv6 ? ipv6_addr : "-",
+        ipv6 ? ipv6_prefix_len : "-", ipv6 ? ipv6_gateway : "-", dns_count,
+        dns_servers);
+    gbinder_writer_append_int32(args, G_N_ELEMENTS(data));
+    for (i = 0; i < G_N_ELEMENTS(data); i++) {
         gbinder_writer_append_string16(args, data[i]);
     }
+}
+
+/* setWfcConfig(serial, setting, ifName, value, clientId) */
+static void
+mtk_radio_ext_aidl_wfc_config_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const gint32 setting = va_arg(va, gint32);
+    const char* ifname = va_arg(va, const char*);
+    const char* value = va_arg(va, const char*);
+
+    gbinder_writer_append_int32(args, setting);
+    gbinder_writer_append_string16(args, ifname);
+    gbinder_writer_append_string16(args, value);
 }
 
 /* controlImsConferenceCallMember's arguments, clientId follows */
@@ -1469,6 +1489,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .sms_ims_message = mtk_radio_ext_aidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_aidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_aidl_set_wifi_ip_address_args,
+    .wfc_config_args = mtk_radio_ext_aidl_wfc_config_args,
     .strings_args = mtk_radio_ext_aidl_strings_args,
     .conf_member_args = mtk_radio_ext_aidl_conf_member_args,
     .read_strings = mtk_radio_ext_aidl_read_strings,

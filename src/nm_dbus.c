@@ -115,13 +115,13 @@ update_ip4_info(
 
     nameservers = g_dbus_proxy_get_cached_property(proxy, "Nameservers");
     if (nameservers) {
-        nm_info->dns_servers = mtk_util_dns_servers(nameservers,
+        nm_info->dns_servers = mtk_util_dns_servers(nameservers, FALSE,
             &nm_info->dns_count);
         g_variant_unref(nameservers);
     }
 
     if (nm_info->callback) {
-        nm_info->callback(nm_info->ipv4_addr, nm_info->ipv4_prefix_len, nm_info->ipv4_gateway, nm_info->dns_count, nm_info->dns_servers, nm_info->user_data);
+        nm_info->callback(nm_info->ipv4_addr, nm_info->ipv4_prefix_len, nm_info->ipv4_gateway, NULL, nm_info->dns_count, nm_info->dns_servers, nm_info->user_data);
     }
 }
 
@@ -551,7 +551,7 @@ gboolean
 nm_initialize(
     NMInfo* nm_info,
     const char* iface_name,
-    void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len, const char* ipv4_gateway, guint32 dns_count, const char* dns_servers, void* user_data),
+    CmWatchFunc callback,
     CmWifiFunc wifi_callback,
     void* user_data)
 {

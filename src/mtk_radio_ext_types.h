@@ -70,6 +70,15 @@ typedef enum wfc_preference {
     WFC_PREFERENCE_WIFI_ONLY = 3
 } WFC_PREFERENCE;
 
+/* setWfcConfig's setting (MwiRIL's WfcConfigType) */
+typedef enum wfc_config {
+    WFC_CONFIG_WIFI_UEMAC = 0,
+    WFC_CONFIG_LOCATION_SETTING = 1,    /* "locenable", "1" or "0" */
+    WFC_CONFIG_WIFI_CONN_STATE = 2,
+    WFC_CONFIG_PACKET_FORWARD = 3,
+    WFC_CONFIG_WIFI_APM_STATE = 4
+} WFC_CONFIG;
+
 /* setLocationInfo takes 16 strings, onLocationRequest starts with two */
 #define MTK_LOCATION_INFO_COUNT (16)
 

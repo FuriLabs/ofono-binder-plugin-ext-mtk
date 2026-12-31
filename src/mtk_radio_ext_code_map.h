@@ -36,6 +36,7 @@ typedef enum mtk_radio_req {
     MTK_RADIO_REQ_SET_WIFI_ASSOCIATED,
     MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL,
     MTK_RADIO_REQ_SET_LOCATION_INFO,
+    MTK_RADIO_REQ_SET_WFC_CONFIG,
     /* IMS PDN request codes */
     MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM,
     /* AT command request codes */

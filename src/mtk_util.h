@@ -82,13 +82,26 @@ mtk_util_is_emergency_number(
     G_GNUC_INTERNAL;
 
 /*
- * IPv4 addresses joined by "," (no space), from an "au" (NetworkManager)
- * or "as" (ConnMan, IPv6 skipped) variant. Free with g_free.
+ * Addresses joined by "," (no space), from an "au" (NetworkManager, IPv4
+ * only) or "as" (ConnMan) variant. ConnMan's list has the IPv6 servers in
+ * it too, which are left out unless ipv6 is set. Free with g_free.
  */
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,
+    gboolean ipv6,
     guint32* count)
+    G_GNUC_INTERNAL;
+
+/*
+ * Whether the modem is to be told of this IPv6 address of the Wi-Fi
+ * interface: MediaTek's WifiPdnHandler passes on neither link-local nor
+ * unique local (fc00::/7) addresses, and nothing that isn't an address
+ * of a host at all.
+ */
+gboolean
+mtk_util_ipv6_usable(
+    const char* addr)
     G_GNUC_INTERNAL;
 
 /*

@@ -245,6 +245,7 @@ mtk_ims_nm_callback_wrapper(
     const char* ipv4_addr,
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
+    const CmIpv6* ipv6,
     guint32 dns_count,
     const char* dns_servers,
     void* user_data)
@@ -255,6 +256,9 @@ mtk_ims_nm_callback_wrapper(
         ipv4_addr,
         ipv4_prefix_len,
         ipv4_gateway,
+        ipv6 ? ipv6->addr : NULL,
+        ipv6 ? ipv6->prefix_len : 0,
+        ipv6 ? ipv6->gateway : NULL,
         dns_count,
         dns_servers);
 }
@@ -549,6 +553,15 @@ mtk_ims_set_registration(
 
         self->wifi_enabled = enabled;
         mtk_ims_send_wifi_enabled(self);
+        /*
+         * MediaTek's ImsLocationHandler tells the modem whether it may
+         * be told where we are. It may: onLocationRequest is answered
+         * with the country.
+         */
+        if (enabled) {
+            mtk_radio_ext_set_wfc_config(self->radio_ext,
+                WFC_CONFIG_LOCATION_SETTING, "locenable", "1");
+        }
         if (enabled && self->wfc_preference != WFC_PREFERENCE_NONE) {
             mtk_radio_ext_set_wfc_profile(self->radio_ext,
                 self->wfc_preference);

@@ -86,6 +86,14 @@ else wlan0 if there is one. The address, the access point and the
 signal level come from NetworkManager, or from ConnMan where
 NetworkManager isn't running.
 
+With ConnMan the modem gets the IPv6 address too, when Wi-Fi has a
+global one (not link-local, not fc00::/7), with its prefix length and
+the IPv6 DNS servers; MediaTek's service picks the address the same
+way. With NetworkManager it is IPv4 only. When IMS is turned on the
+modem is also told that the location setting is on (setWfcConfig,
+"locenable"), which MediaTek's service sends when the user allows
+location.
+
 Over HIDL this works with mtkradioex 1.x, 2.x and 3.0. A 1.x modem is
 driven through the 1.0 methods and a 2.x one through the 2.0 methods,
 which already have all of it. 1.1 to 1.9 add nothing used here; 2.1 adds

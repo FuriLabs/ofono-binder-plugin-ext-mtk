@@ -81,6 +81,7 @@ typedef enum mtk_radio_req_2_0 {
     MTK_RADIO_REQ_2_0_SET_WIFI_ASSOCIATED = 142, /* setWifiAssociated */
     MTK_RADIO_REQ_2_0_SET_WIFI_SIGNAL_LEVEL = 143, /* setWifiSignalLevel */
     MTK_RADIO_REQ_2_0_SET_LOCATION_INFO = 147, /* setLocationInfo */
+    MTK_RADIO_REQ_2_0_SET_WFC_CONFIG = 145, /* setWfcConfig */
     MTK_RADIO_REQ_2_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX = 101, /* acknowledgeLastIncomingGsmSmsEx */
 
 #define MTK_RADIO_REQ_(req, resp, name, NAME) MTK_RADIO_REQ_2_0_##NAME = req,
