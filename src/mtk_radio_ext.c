@@ -1497,8 +1497,10 @@ mtk_radio_ext_set_wifi_enabled(
     const guint32 enabled = wifi_on ? 1 : 0;
 
     /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
-    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        self->iface->set_wifi_enabled_args, ifname, enabled, cause);
+    if (G_LIKELY(self)) {
+        mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
+            self->iface->set_wifi_enabled_args, ifname, enabled, cause);
+    }
 }
 
 void
@@ -1517,11 +1519,16 @@ mtk_radio_ext_set_wifi_ip_address(
     char ipv4_prefix_len_str[16];
     char ipv6_prefix_len_str[16];
     char dns_count_str[16];
+    char* dns;
+
+    if (G_UNLIKELY(!self)) {
+        return;
+    }
     /*
      * Each DNS server quoted, as MediaTek's client does: the RIL strips
      * the first and last character of every entry.
      */
-    char* dns = mtk_util_quote_dns_servers(dns_servers);
+    dns = mtk_util_quote_dns_servers(dns_servers);
 
     snprintf(ipv4_prefix_len_str, sizeof(ipv4_prefix_len_str), "%u", ipv4_prefix_len);
     snprintf(ipv6_prefix_len_str, sizeof(ipv6_prefix_len_str), "%u",
