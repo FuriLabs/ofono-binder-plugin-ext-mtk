@@ -13,6 +13,8 @@ typedef enum mtk_radio_req {
     /* setResponseFunctions codes */
     MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MTK,
     MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_IMS,
+    /* Acknowledges what the RIL wants acknowledged */
+    MTK_RADIO_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK,
     /* IMS-related request codes */
     MTK_RADIO_REQ_SET_IMS_ENABLED,
     MTK_RADIO_REQ_SET_IMS_CFG,
@@ -22,6 +24,7 @@ typedef enum mtk_radio_req {
     MTK_RADIO_REQ_SET_CALL_INDICATION,
     /* SMS-related request codes */
     MTK_RADIO_REQ_SEND_IMS_SMS_EX,
+    MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX,
     /* WiFi-related request codes */
     MTK_RADIO_REQ_SET_WIFI_ENABLED,
     MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
@@ -40,6 +43,7 @@ typedef enum mtk_radio_voice_req {
     MTK_RADIO_VOICE_REQ_SET_CALL_INDICATION,
     MTK_RADIO_VOICE_REQ_SET_RESPONSE_FUNCTIONS_MTK,
     MTK_RADIO_VOICE_REQ_SET_RESPONSE_FUNCTIONS_MTK_IMS,
+    MTK_RADIO_VOICE_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK,
 
     MTK_RADIO_VOICE_REQ_COUNT
 } MTK_RADIO_VOICE_REQ;
