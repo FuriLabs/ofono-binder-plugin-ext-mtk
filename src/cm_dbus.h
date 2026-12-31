@@ -32,6 +32,13 @@ typedef struct cm_ipv6 {
     const char* gateway;    /* "" if none */
 } CmIpv6;
 
+/*
+ * Where the kernel lists its IPv6 routes. ConnMan has no IPv6 gateway
+ * for an address that came from a router advertisement, so it's read
+ * from here then. For the tests to point elsewhere.
+ */
+extern const char* cm_watch_ipv6_routes G_GNUC_INTERNAL;
+
 typedef
 void
 (*CmWatchFunc)(

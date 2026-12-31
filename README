@@ -87,9 +87,11 @@ signal level come from NetworkManager, or from ConnMan where
 NetworkManager isn't running.
 
 With ConnMan the modem gets the IPv6 address too, when Wi-Fi has a
-global one (not link-local, not fc00::/7), with its prefix length and
-the IPv6 DNS servers; MediaTek's service picks the address the same
-way. With NetworkManager it is IPv4 only. When IMS is turned on the
+global one (not link-local, not fc00::/7), with its prefix length, its
+gateway and the IPv6 DNS servers; MediaTek's service picks the address
+the same way. ConnMan has no gateway for an address from a router
+advertisement, so then it is the next hop of the interface's default
+route in /proc/net/ipv6_route. With NetworkManager it is IPv4 only. When IMS is turned on the
 modem is also told that the location setting is on (setWfcConfig,
 "locenable"), which MediaTek's service sends when the user allows
 location.

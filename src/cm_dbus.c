@@ -31,6 +31,8 @@ typedef struct cm_watch_query {
     GCancellable* cancel;
 } CmWatchQuery;
 
+const char* cm_watch_ipv6_routes = "/proc/net/ipv6_route";
+
 struct cm_watch {
     GDBusConnection* bus;
     CmWatchQuery* query;
@@ -72,6 +74,22 @@ cm_watch_dict_string(
         g_variant_lookup(dict, key, "s", &value);
     }
     return value;
+}
+
+/* The interface's default IPv6 route in the kernel, NULL if none */
+static
+char*
+cm_watch_kernel_gateway6(
+    CmWatch* self)
+{
+    char* routes = NULL;
+    char* gateway = NULL;
+
+    if (g_file_get_contents(cm_watch_ipv6_routes, &routes, NULL, NULL)) {
+        gateway = mtk_util_ipv6_default_gateway(routes, self->ifname);
+        g_free(routes);
+    }
+    return gateway;
 }
 
 static
@@ -261,6 +279,13 @@ cm_watch_service(
         if (mtk_util_ipv6_usable(addr6)) {
             g_variant_lookup(ipv6, "PrefixLength", "y", &prefix_len6);
             gateway6 = cm_watch_dict_string(ipv6, "Gateway");
+            if (!gateway6) {
+                /*
+                 * MediaTek's WifiPdnHandler takes the gateway from the
+                 * interface's routes, link-local as it usually is.
+                 */
+                gateway6 = cm_watch_kernel_gateway6(self);
+            }
         } else {
             g_free(addr6);
             addr6 = NULL;

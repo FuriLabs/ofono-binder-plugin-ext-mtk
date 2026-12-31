@@ -202,6 +202,97 @@ mtk_util_ipv6_usable(
         (in6.s6_addr[0] & 0xfe) != 0xfc; /* unique local, fc00::/7 */
 }
 
+/* 32 hex digits, as /proc/net/ipv6_route writes an address */
+static
+gboolean
+mtk_util_ipv6_from_hex(
+    const char* hex,
+    struct in6_addr* in6)
+{
+    gsize i;
+
+    if (strlen(hex) != 2 * sizeof(in6->s6_addr)) {
+        return FALSE;
+    }
+    for (i = 0; i < sizeof(in6->s6_addr); i++) {
+        const int hi = g_ascii_xdigit_value(hex[2 * i]);
+        const int lo = g_ascii_xdigit_value(hex[2 * i + 1]);
+
+        if (hi < 0 || lo < 0) {
+            return FALSE;
+        }
+        in6->s6_addr[i] = (guint8)((hi << 4) | lo);
+    }
+    return TRUE;
+}
+
+char*
+mtk_util_ipv6_default_gateway(
+    const char* routes,
+    const char* ifname)
+{
+    /* RTF_UP and RTF_GATEWAY of linux/route.h */
+    const guint64 flags_gateway = 0x0001 | 0x0002;
+    /* destination, its length, source, its length, next hop, metric,
+     * reference count, use count, flags, interface */
+    enum { DST, DST_LEN, SRC, SRC_LEN, NEXT_HOP, METRIC, REFCNT, USE,
+        FLAGS, IFNAME, FIELDS };
+    char** lines = g_strsplit(routes ? routes : "", "\n", -1);
+    char** line;
+    struct in6_addr best;
+    guint64 best_metric = 0;
+    gboolean found = FALSE;
+    char* gateway = NULL;
+
+    for (line = lines; ifname && *line; line++) {
+        char** all = g_strsplit_set(*line, " \t", -1);
+        const char* field[FIELDS];
+        guint n = 0;
+        char** ptr;
+
+        /* The columns are padded with spaces */
+        for (ptr = all; *ptr; ptr++) {
+            if (**ptr) {
+                if (n < FIELDS) {
+                    field[n] = *ptr;
+                }
+                n++;
+            }
+        }
+        if (n == FIELDS && !strcmp(field[IFNAME], ifname)) {
+            struct in6_addr dst, next_hop;
+            guint64 dst_len, metric, flags;
+
+            if (mtk_util_ipv6_from_hex(field[DST], &dst) &&
+                mtk_util_ipv6_from_hex(field[NEXT_HOP], &next_hop) &&
+                g_ascii_string_to_unsigned(field[DST_LEN], 16, 0, 128,
+                    &dst_len, NULL) &&
+                g_ascii_string_to_unsigned(field[METRIC], 16, 0,
+                    G_MAXUINT32, &metric, NULL) &&
+                g_ascii_string_to_unsigned(field[FLAGS], 16, 0,
+                    G_MAXUINT32, &flags, NULL) &&
+                !dst_len && IN6_IS_ADDR_UNSPECIFIED(&dst) &&
+                !IN6_IS_ADDR_UNSPECIFIED(&next_hop) &&
+                (flags & flags_gateway) == flags_gateway &&
+                (!found || metric < best_metric)) {
+                best = next_hop;
+                best_metric = metric;
+                found = TRUE;
+            }
+        }
+        g_strfreev(all);
+    }
+    g_strfreev(lines);
+    if (found) {
+        char str[INET6_ADDRSTRLEN];
+
+        if (inet_ntop(AF_INET6, &best, str, sizeof(str))) {
+            gateway = g_strdup(str);
+        }
+    }
+    return gateway;
+}
+
 char*
 mtk_util_quote_dns_servers(
     const char* servers)

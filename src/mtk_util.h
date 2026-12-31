@@ -105,6 +105,17 @@ mtk_util_ipv6_usable(
     G_GNUC_INTERNAL;
 
 /*
+ * The IPv6 gateway of ifname: the next hop of its default route in
+ * routes, which is the text of /proc/net/ipv6_route, that of the lowest
+ * metric if there are several. NULL if there is none. Free with g_free.
+ */
+char*
+mtk_util_ipv6_default_gateway(
+    const char* routes,
+    const char* ifname)
+    G_GNUC_INTERNAL;
+
+/*
  * Comma separated list for setWifiIpAddress, each address in double
  * quotes (the RIL strips the first and last character), "\"\"" for
  * none. Free with g_free.
