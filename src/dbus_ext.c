@@ -23,25 +23,20 @@
 
 #include "dbus_ext.h"
 #include "mtk_radio_ext.h"
+#include "mtk_util.h"
 
 #define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
+#define AT_COMMAND_MAX_LEN (1024)
 
-typedef struct dbus_ext {
+struct dbus_ext {
     MtkRadioExt* mtk_ext;
     struct ofono_watch* watch;
+    struct ofono_modem* modem; /* the one that has our interface */
+    gulong modem_watch_id;
     GHashTable* atci_requests;
-    int last_atci_serial;
+    guint32 last_atci_serial;
     AtCommandDispatchFunc dispatch_func;
     char* ril_path;
-} DBusExt;
-
-/* Keep a global pointer to the D-Bus extension data */
-static DBusExt* g_dbus_ext = NULL;
-
-/* ofono does not expose ofono_modem's type definition, so we stub it
-   to get just what we need. */
-struct ofono_modem {
-    const char *path;
 };
 
 static
@@ -59,14 +54,28 @@ dbus_ext_at_command_send(
             "AT command interface not initialized");
     }
 
-    int serial = ext->last_atci_serial++;
+    guint32 serial = 0;
     if (!dbus_message_get_args(msg, NULL, DBUS_TYPE_STRING, &command, DBUS_TYPE_INVALID)) {
         return dbus_message_new_error(msg, DBUS_ERROR_INVALID_ARGS,
             "Failed to parse AT command");
     }
 
+    if (!command[0] || strlen(command) > AT_COMMAND_MAX_LEN) {
+        return dbus_message_new_error(msg, DBUS_ERROR_INVALID_ARGS,
+            "Invalid AT command");
+    }
+
+    /* Never reuse the serial of a pending command */
+    while (!serial || g_hash_table_contains(ext->atci_requests, GINT_TO_POINTER(serial))) {
+        serial = ++ext->last_atci_serial;
+    }
+
     g_hash_table_insert(ext->atci_requests, GINT_TO_POINTER(serial), dbus_message_ref(msg));
-    ext->dispatch_func(ext->mtk_ext, serial, command);
+    if (!ext->dispatch_func(ext->mtk_ext, serial, command)) {
+        g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
+        return dbus_message_new_error(msg, DBUS_ERROR_FAILED,
+            "Failed to send AT command");
+    }
 
     return NULL;
 }
@@ -84,30 +93,33 @@ static const GDBusSignalTable at_command_signals[] = {
 };
 
 static
-ofono_bool_t
-dbus_ext_modem_find(
-    struct ofono_modem* modem,
-    void *user_data)
+void
+dbus_ext_modem_update(
+    DBusExt* ext)
 {
-    DBusExt *ext = user_data;
+    struct ofono_modem* modem = ext->watch->modem;
 
-    if (!modem || !ext || !ext->ril_path) {
-        return FALSE;
-    }
-
-    if (g_str_equal(modem->path, ext->ril_path)) {
+    if (ext->modem != modem) {
         DBusConnection *conn = ofono_dbus_get_connection();
 
-        if (!g_dbus_register_interface(conn, ext->ril_path, AT_COMMAND_INTERFACE,
-            at_command_methods, at_command_signals, NULL, ext, NULL)) {
-            DBG("Failed to register AT command interface");
-            return FALSE;
+        if (ext->modem) {
+            /* The old modem may be gone, don't touch it */
+            g_dbus_unregister_interface(conn, ext->ril_path,
+                AT_COMMAND_INTERFACE);
+            ext->modem = NULL;
         }
 
-        ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
-        return TRUE;
+        if (modem) {
+            if (!g_dbus_register_interface(conn, ext->ril_path, AT_COMMAND_INTERFACE,
+                at_command_methods, at_command_signals, NULL, ext, NULL)) {
+                DBG("Failed to register AT command interface");
+                return;
+            }
+
+            ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
+            ext->modem = modem;
+        }
     }
-    return FALSE;
 }
 
 static
@@ -116,91 +128,102 @@ dbus_ext_modem_watch(
     struct ofono_watch *watch,
     void *data)
 {
-    DBusExt* ext = data;
-
-    if (ext && ext->ril_path) {
-        ofono_modem_find(dbus_ext_modem_find, ext);
-    }
+    dbus_ext_modem_update(data);
 }
 
-gboolean
+DBusExt*
 dbus_ext_init(
     MtkRadioExt* self,
     const char* slot)
 {
+    DBusExt* ext;
+
     if (!self || !slot) {
-        return FALSE;
+        return NULL;
     }
 
-    g_dbus_ext = g_new0(DBusExt, 1);
-    if (!g_dbus_ext) {
-        return FALSE;
-    }
-
-    g_dbus_ext->mtk_ext = self;
-    g_dbus_ext->atci_requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+    ext = g_new0(DBusExt, 1);
+    ext->mtk_ext = self;
+    ext->atci_requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
         NULL, (GDestroyNotify)dbus_message_unref);
 
-    if (g_str_has_prefix(slot, "imsSlot")) {
-        gint slot_number = slot[strlen(slot) - 1] - '0';
-        g_dbus_ext->ril_path = g_strdup_printf("/ril_%d", slot_number - 1);
+    ext->ril_path = mtk_util_modem_path(slot);
+    if (ext->ril_path) {
+        ext->watch = ofono_watch_new(ext->ril_path);
+        ext->modem_watch_id = ofono_watch_add_modem_changed_handler(ext->watch,
+            dbus_ext_modem_watch, ext);
 
-        g_dbus_ext->watch = ofono_watch_new(g_dbus_ext->ril_path);
-        ofono_watch_add_modem_changed_handler(g_dbus_ext->watch,
-            dbus_ext_modem_watch, g_dbus_ext);
-
-        ofono_modem_find(dbus_ext_modem_find, g_dbus_ext);
+        dbus_ext_modem_update(ext);
     } else {
         ofono_warn("Unexpected slot format: %s", slot);
-        dbus_ext_cleanup(self);
-        return FALSE;
+        dbus_ext_cleanup(ext);
+        return NULL;
     }
 
-    return TRUE;
+    return ext;
 }
 
 void
 dbus_ext_cleanup(
-    MtkRadioExt* self)
+    DBusExt* ext)
 {
-    if (g_dbus_ext) {
-        if (g_dbus_ext->watch) {
-            ofono_watch_unref(g_dbus_ext->watch);
+    if (ext) {
+        if (ext->watch) {
+            ofono_watch_remove_handler(ext->watch, ext->modem_watch_id);
+            if (ext->modem) {
+                g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                    ext->ril_path, AT_COMMAND_INTERFACE);
+                if (ext->watch->modem == ext->modem) {
+                    ofono_modem_remove_interface(ext->modem,
+                        AT_COMMAND_INTERFACE);
+                }
+            }
+            ofono_watch_unref(ext->watch);
         }
 
-        if (g_dbus_ext->atci_requests) {
-            g_hash_table_destroy(g_dbus_ext->atci_requests);
+        if (ext->atci_requests) {
+            GHashTableIter it;
+            gpointer dbus_msg;
+
+            /* Don't leave the callers waiting */
+            g_hash_table_iter_init(&it, ext->atci_requests);
+            while (g_hash_table_iter_next(&it, NULL, &dbus_msg)) {
+                g_dbus_send_message(ofono_dbus_get_connection(),
+                    dbus_message_new_error(dbus_msg, DBUS_ERROR_FAILED,
+                        "Modem is gone"));
+            }
+            g_hash_table_destroy(ext->atci_requests);
         }
 
-        g_free(g_dbus_ext->ril_path);
-        g_free(g_dbus_ext);
-        g_dbus_ext = NULL;
+        g_free(ext->ril_path);
+        g_free(ext);
     }
 }
 
 void
 dbus_ext_register_dispatch_func(
-    MtkRadioExt* self,
+    DBusExt* ext,
     AtCommandDispatchFunc func)
 {
-    if (g_dbus_ext) {
-        g_dbus_ext->dispatch_func = func;
+    if (ext) {
+        ext->dispatch_func = func;
     }
 }
 
 gboolean
 dbus_ext_handle_atci_response(
-    MtkRadioExt* self,
+    DBusExt* ext,
     guint32 serial,
+    gboolean ok,
     const void* response_data,
     gsize len)
 {
-    if (!g_dbus_ext || !response_data) {
+    if (!ext) {
         return FALSE;
     }
 
     DBusConnection *conn = ofono_dbus_get_connection();
-    DBusMessage *dbus_msg = g_hash_table_lookup(g_dbus_ext->atci_requests,
+    DBusMessage *dbus_msg = g_hash_table_lookup(ext->atci_requests,
         GINT_TO_POINTER(serial));
 
     if (!dbus_msg) {
@@ -208,14 +231,14 @@ dbus_ext_handle_atci_response(
         return FALSE;
     }
 
-    char *response = g_malloc(len + 1);
-    if (!response) {
-        DBG("Failed to allocate memory for ATCI response data");
-        return FALSE;
+    if (!ok || (!response_data && len)) {
+        g_dbus_send_message(conn, dbus_message_new_error(dbus_msg,
+            DBUS_ERROR_FAILED, "AT command failed"));
+        g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
+        return TRUE;
     }
 
-    memcpy(response, response_data, len);
-    response[len] = '\0';
+    char *response = mtk_util_at_response_text(response_data, len);
 
     DBusMessage *reply = dbus_message_new_method_return(dbus_msg);
     if (!reply) {
@@ -236,7 +259,7 @@ dbus_ext_handle_atci_response(
         DBG("Failed to send DBus reply message");
     }
 
-    g_hash_table_remove(g_dbus_ext->atci_requests, GINT_TO_POINTER(serial));
+    g_hash_table_remove(ext->atci_requests, GINT_TO_POINTER(serial));
 
     dbus_message_unref(reply);
     g_free(response);

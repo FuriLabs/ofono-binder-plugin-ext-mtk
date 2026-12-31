@@ -7,6 +7,10 @@ Copyright: 2024 Bardia Moshiri <bardia@furilabs.com>
            2024 TheKit <thekit@disroot.org>
 License: GPL-2.0
 
+Files: src/mtk_util.c src/mtk_util.h
+Copyright: 2026 Herman van Hazendonk <github.com@herrie.org>
+License: GPL-2.0
+
 Files: src/binder_types.h src/binder_util.c src/binder_util.h
 Copyright: 2021-2022 Jolla Ltd
 License: GPL-2.0

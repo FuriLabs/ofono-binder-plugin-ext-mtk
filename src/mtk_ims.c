@@ -62,7 +62,9 @@ typedef struct mtk_ims {
     MtkRadioExt* radio_ext;
     BINDER_EXT_IMS_STATE ims_state;
     NMInfo nm_info;
-    char ifname[32];
+    gulong reg_status_id;
+    gulong reg_info_id;
+    char ifname[PROP_VALUE_MAX];
 } MtkIms;
 
 static
@@ -213,8 +215,7 @@ mtk_ims_nm_callback_wrapper(
         ipv4_prefix_len,
         ipv4_gateway,
         dns_count,
-        dns_servers,
-        NULL, NULL, NULL);
+        dns_servers);
 }
 
 /*==========================================================================*
@@ -261,10 +262,14 @@ mtk_ims_set_registration(
             NULL, NULL, NULL);
 
         mtk_radio_ext_set_wifi_enabled(self->radio_ext,
-            self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */,
-            NULL, NULL, NULL);
+            self->ifname, enabled ? 1 /* isWifiEnabled */ : 0, 0 /* isFlightModeOn */);
 
         DBG("wifi interface is %s", self->ifname);
+    }
+
+    /* Each registration replaces the previous watch, if there was one */
+    nm_info_free(&self->nm_info);
+    if (have_wifi_interface && enabled) {
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
         } else {
@@ -300,6 +305,7 @@ mtk_ims_cancel(
      * above mtk_ims_set_registration() call.
      */
     DBG("%s %u", self->slot, id);
+    mtk_radio_ext_cancel(self->radio_ext, id);
 }
 
 static
@@ -349,10 +355,10 @@ mtk_ims_new(
     self->ims_state = BINDER_EXT_IMS_STATE_NOT_REGISTERED;
 
     if (self->radio_ext) {
-        mtk_radio_ext_add_ims_reg_status_handler(self->radio_ext,
-            mtk_ims_reg_status_changed, self);
-        mtk_radio_ext_add_ims_registration_info_handler(self->radio_ext,
-            mtk_ims_registration_info_changed, self);
+        self->reg_status_id = mtk_radio_ext_add_ims_reg_status_handler(
+            self->radio_ext, mtk_ims_reg_status_changed, self);
+        self->reg_info_id = mtk_radio_ext_add_ims_registration_info_handler(
+            self->radio_ext, mtk_ims_registration_info_changed, self);
     }
 
     return BINDER_EXT_IMS(self);
@@ -369,9 +375,11 @@ mtk_ims_finalize(
 {
     MtkIms* self = THIS(object);
 
-    g_free(self->slot);
-    mtk_radio_ext_unref(self->radio_ext);
     nm_info_free(&self->nm_info);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
+    mtk_radio_ext_unref(self->radio_ext);
+    g_free(self->slot);
 
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
